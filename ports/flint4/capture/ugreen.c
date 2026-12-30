@@ -1,0 +1,69 @@
+// Tiny ARM64 Linux USB capture helper. Only claims the 1de1:f105 video interface.
+// Direct system calls keep this independent of the router's C library and V4L2.
+typedef unsigned char u8;
+typedef unsigned short u16;
+typedef unsigned int u32;
+static long call(long num,long a,long b,long c,long d) {
+ register long x0 asm("x0")=a,x1 asm("x1")=b,x2 asm("x2")=c,x3 asm("x3")=d,x8 asm("x8")=num;
+ asm volatile("svc 0":"+r"(x0):"r"(x1),"r"(x2),"r"(x3),"r"(x8):"memory","cc");
+ return x0;
+}
+static void out(int fd,const void *ptr,int size){
+ const u8 *p=ptr; while(size>0){ long r=call(64,fd,(long)p,size,0); if(r<=0)call(93,1,0,0,0); p+=r;size-=r;}
+}
+static void logn(const char *msg,long val){
+ char b[32];int n=0,i=32;while(msg[n]) n++;out(2,msg,n);
+ b[--i]='\n';int neg=val<0; if(neg) val=-val; do{b[--i]='0'+val%10;val/=10;}while(val);if(neg)b[--i]='-';out(2,b+i,32-i);
+}
+// UVC 1.0, interface 1. The 25854 sends JPEG across multiple bulk reads.
+// The private usbfs file descriptor releases the interface on process exit.
+static int fd;
+static u8 probe[26],buf[1024*1024],frame[4200000];
+static int ioc(long op,void *arg){return call(29,fd,op,(long)arg,0);}
+static int ctrl(int get,int sel){
+ struct {u8 type,req;u16 value,index,len;u32 timeout;void *p;} c={get?0xa1:0x21,get?0x81:1,sel<<8,1,26,1500,probe};
+ return ioc(0xc0185500,&c);
+}
+static int run(void){
+ // The privileged broker opens only the allowlisted usbfs node, then runs this
+ // helper as a separate, unprivileged user with just that device on fd 3.
+ fd=3;
+ if(call(63,fd,(long)buf,18,0)!=18 || buf[8]!=0xe1 || buf[9]!=0x1d || buf[10]!=5 || buf[11]!=0xf1)return 2;
+ int iface=1,r=ioc(0x8004550f,&iface);
+ if(r<0){logn("claim ",r);return 3;}
+ probe[0]=1;probe[2]=1;probe[3]=1;u32 t=666666;for(int j=0;j<4;j++) probe[4+j]=t>>(8*j);
+ r=ctrl(0,1);if(r!=26){logn("set probe ",r);return 4;}
+ r=ctrl(1,1);if(r!=26){logn("get probe ",r);return 5;}
+ unsigned max=probe[22]|(probe[23]<<8)|(probe[24]<<16)|((u32)probe[25]<<24);
+ logn("frame index ",probe[3]);logn("max payload ",max);
+ unsigned part=(max>=512 && max<=sizeof(buf))?max:16384;
+ r=ctrl(0,2);if(r!=26){logn("commit ",r);return 6;}
+ int continuation=0,fl=0,n=0,frames=0,old=-1,limit=0;
+
+ for(unsigned i=0;!limit||frames<limit;i++){
+  struct {u32 ep,len,timeout;void *data;} b={0x81,part,2000,buf};
+  r=ioc(0xc0185502,&b);if(r<0){if(r==-110)return 7;logn("USB read error ",r);return 8;}
+  
+  int off=0;
+  if(!continuation){
+   if(r<2)continue;
+   off=buf[0];fl=buf[1];
+   if(off<2 || off>r || off>64) {n=0;continue;}
+  }
+  continuation=(r==part && part<max);
+  if((fl&1)!=old){n=0;old=fl&1;}
+  if((fl&64)||n+r-off>sizeof(frame)){n=0;continue;}
+  for(int j=off;j<r;j++)frame[n++]=buf[j];
+  if(!continuation && (fl&2)){
+   if(n>=4 && frame[0]==255 && frame[1]==216 && frame[n-2]==255 && frame[n-1]==217){
+    if(!frames)logn("first jpeg ",n);
+    u8 len[4]={(u8)(n>>24),(u8)(n>>16),(u8)(n>>8),(u8)n};
+    out(1,len,4); out(1,frame,n); frames++;
+   } else if(i==100) logn("waiting for complete JPEG, last frame size ",n);
+   n=0;
+  }
+ }
+ ioc(0x80045510,&iface);logn("frames ",frames);return 0;
+}
+__attribute__((used)) void main_start(char **argv){int rc=run();call(93,rc,0,0,0);}
+asm(".global _start\n_start:\nadd x0,sp,#8\nbl main_start\n");

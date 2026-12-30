@@ -64,7 +64,7 @@ export default function LoginLocalRoute() {
       title={m.login_welcome_back()}
       sku={sku ?? "jetkvm"}
       description={m.login_enter_password_description()}
-      footer={
+      footer={import.meta.env.VITE_FLINT_VIEW_ONLY === "1" ? <span>Flint 4 · Local, view-only console</span> :
         <ExtLink
           href="https://jetkvm.com/docs/networking/local-access#reset-password"
           className="hover:underline"

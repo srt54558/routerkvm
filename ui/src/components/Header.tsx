@@ -4,16 +4,13 @@ import { UserCircleIcon } from "@solar-icons/react/linear/user-circle";
 import { useNavigate } from "react-router";
 
 import api from "@/api";
-import { cx } from "@/cva.config";
 import { isOnDevice } from "@/main";
 import { CLOUD_API, DEVICE_API } from "@/ui.config";
-import LogoBlueIcon from "@assets/logo-blue.svg";
-import LogoWhiteIcon from "@assets/logo-white.svg";
 import { Button } from "@components/Button";
 import Container from "@components/Container";
+import { NavbarBrand } from "@components/NavbarBrand";
 import { Menu } from "@components/Menu";
 import { useUiStore, useUserStore } from "@hooks/stores";
-import usePhoneLayout from "@hooks/usePhoneLayout";
 import { m } from "@localizations/messages.js";
 
 interface UserProps {
@@ -23,15 +20,7 @@ interface UserProps {
   links?: { title: string; to: string }[];
 }
 
-export function NavbarBrand() {
-  const isPhone = usePhoneLayout();
-  return (
-    <div className={cx("shrink-0 select-none", isPhone && "w-6 overflow-hidden")}>
-      <img src={LogoBlueIcon} alt="JetKVM" className="h-6 max-w-none dark:hidden" />
-      <img src={LogoWhiteIcon} alt="JetKVM" className="hidden h-6 max-w-none dark:block" />
-    </div>
-  );
-}
+export { NavbarBrand } from "@components/NavbarBrand";
 
 export function NavbarUser({ isLoggedIn, userEmail, picture, links = [] }: UserProps) {
   const setUser = useUserStore(state => state.setUser);

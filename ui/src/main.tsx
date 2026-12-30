@@ -11,19 +11,19 @@ import {
   useRouteError,
 } from "react-router";
 
-import api, { localLoginPath } from "@/api";
+import { checkDeviceAuth } from "@/deviceAuth";
 import { unversionedCloudPath } from "@/cloudVersion";
 import Notifications from "@/notifications";
 import Root from "@/root";
 import { initTestHooks } from "@/test/testHooks";
-import { CLOUD_API, CLOUD_ENABLE_VERSIONED_UI, DEVICE_API } from "@/ui.config";
+import { CLOUD_API, CLOUD_ENABLE_VERSIONED_UI } from "@/ui.config";
 import Card from "@components/Card";
 import EmptyCard from "@components/EmptyCard";
 import NotFoundPage from "@components/NotFoundPage";
 import { m } from "@localizations/messages.js";
 import AdoptRoute from "@routes/adopt";
 import DevicesRoute from "@routes/devices";
-import DeviceRoute, { LocalDevice } from "@routes/devices.$id";
+import DeviceRoute from "@routes/devices.$id";
 import DevicesIdDeregister from "@routes/devices.$id.deregister";
 import DeviceIdRename from "@routes/devices.$id.rename";
 import SettingsAccessIndexRoute from "@routes/devices.$id.settings.access._index";
@@ -36,7 +36,7 @@ import WelcomeStepsRoute, {
   WelcomeUpdateRoute,
 } from "@routes/devices.$id.welcome";
 import LoginLocalRoute from "@routes/login-local";
-import WelcomeRoute, { DeviceStatus, WelcomePasswordRoute } from "@routes/welcome-local";
+import WelcomeRoute, { WelcomePasswordRoute } from "@routes/welcome-local";
 const SignupRoute = lazy(() => import("@routes/signup"));
 const LoginRoute = lazy(() => import("@routes/login"));
 const DevicesAlreadyAdopted = lazy(() => import("@routes/devices.already-adopted"));
@@ -96,22 +96,7 @@ export async function checkCloudAuth() {
   return await res.json();
 }
 
-export async function checkDeviceAuth() {
-  const res = await api
-    .GET(`${DEVICE_API}/device/status`)
-    .then(res => res.json() as Promise<DeviceStatus>);
-
-  if (!res.isSetup) throw redirect("/welcome");
-
-  const deviceRes = await api.GET(`${DEVICE_API}/device`);
-  if (deviceRes.status === 401) throw redirect(await localLoginPath(deviceRes));
-  if (deviceRes.ok) {
-    const device = (await deviceRes.json()) as LocalDevice;
-    return { authMode: device.authMode };
-  }
-
-  throw new Error("Error fetching device");
-}
+export { checkDeviceAuth } from "@/deviceAuth";
 
 export async function checkAuth() {
   return isOnDevice ? checkDeviceAuth() : checkCloudAuth();
