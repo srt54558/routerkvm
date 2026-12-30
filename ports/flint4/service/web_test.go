@@ -1,10 +1,14 @@
-package main
+//go:build jetkvm_openwrt
+
+package flint
 
 import (
 	"bytes"
-	"crypto/sha256"
+
 	"encoding/binary"
-	"encoding/hex"
+	kvm "github.com/jetkvm/kvm"
+	"golang.org/x/crypto/bcrypt"
+
 	"fmt"
 	"io"
 	"net"
@@ -22,8 +26,11 @@ func fixture(t *testing.T) *app {
 	t.Helper()
 	d := t.TempDir()
 	os.WriteFile(d+"/index.html", []byte("<script>test()</script>"), 0600)
-	s := sha256.Sum256([]byte("test-secret"))
-	a, e := newApp(newHub(d+"/socket"), d, testhost, "10.20.10.0/24", hex.EncodeToString(s[:]))
+	s, e := bcrypt.GenerateFromPassword([]byte("test-secret"), bcrypt.MinCost)
+	if e != nil {
+		t.Fatal(e)
+	}
+	a, e := newApp(newHub(d+"/socket"), d, testhost, "10.20.10.0/24", kvm.OpenWrtOptions{ConfigPath: d + "/config.json", PasswordHash: string(s), DeviceID: "test-install", Name: "test", SKU: "gl-be14000"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -84,7 +91,7 @@ func TestViewOnlyAccess(t *testing.T) {
 	if w = req(a, "GET", "/device", "", "", good, c[0]); w.Code != 401 {
 		t.Fatal("logged-out cookie accepted")
 	}
-	for i := 0; i < 8; i++ {
+	for i := 0; i < 5; i++ {
 		if w = req(a, "POST", "/auth/login-local", bad, origin, good, nil); w.Code != 401 {
 			t.Fatal(i, w.Code)
 		}

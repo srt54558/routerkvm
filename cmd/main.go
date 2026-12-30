@@ -1,3 +1,5 @@
+//go:build !jetkvm_openwrt
+
 package main
 
 import (

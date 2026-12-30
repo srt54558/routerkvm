@@ -1,4 +1,6 @@
-package main
+//go:build jetkvm_openwrt
+
+package flint
 
 import (
 	"context"
@@ -20,7 +22,7 @@ func (a *app) openView(w http.ResponseWriter, r *http.Request) {
 		j(w, 401, map[string]bool{"ok": false})
 		return
 	}
-	c, _ := r.Cookie(cookieName)
+	c, _ := r.Cookie(a.core.CookieName(r))
 	var raw [16]byte
 	if _, e := rand.Read(raw[:]); e != nil {
 		http.Error(w, "Unavailable", 503)
@@ -52,7 +54,7 @@ func (a *app) stopView(w http.ResponseWriter, r *http.Request) {
 		j(w, 401, map[string]bool{"ok": false})
 		return
 	}
-	c, _ := r.Cookie(cookieName)
+	c, _ := r.Cookie(a.core.CookieName(r))
 	var b struct{ ID string }
 	r.Body = http.MaxBytesReader(w, r.Body, 1024)
 	if json.NewDecoder(r.Body).Decode(&b) != nil {
@@ -73,7 +75,7 @@ func (a *app) stopView(w http.ResponseWriter, r *http.Request) {
 // Explicit lifecycle: removing a multipart <img> alone does not reliably cancel
 // it in every browser. A consumed, stopped or expired ID can never reopen USB.
 func (a *app) claim(r *http.Request) (context.Context, func(), bool) {
-	c, e := r.Cookie(cookieName)
+	c, e := r.Cookie(a.core.CookieName(r))
 	if e != nil {
 		return nil, nil, false
 	}

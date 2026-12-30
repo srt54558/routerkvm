@@ -1,14 +1,19 @@
+//go:build jetkvm_openwrt
+
 // Stock OpenWrt ARM64 profile. Only bootstrap and the local USB-open broker run as
 // root; neither parses HTTP. The HTTPS server and UVC parser have distinct numeric
 // UIDs, no groups, no capabilities, and no shell/API access to the router.
-package main
+package flint
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	kvm "github.com/jetkvm/kvm"
 	"log"
 	"net"
 	"net/http"
@@ -34,7 +39,7 @@ func must(e error) {
 		log.Fatal(e)
 	}
 }
-func main() {
+func Run() {
 	if len(os.Args) != 2 {
 		log.Fatal("expected broker, launch, or serve")
 	}
@@ -116,11 +121,25 @@ func serve() error {
 	if l.Addr().String() != host {
 		return errors.New("wrong listen scope")
 	}
-	hash, e := os.ReadFile(base + "/config/password.sha256")
+	hash, e := os.ReadFile(base + "/config/password.bcrypt")
 	if e != nil {
 		return e
 	}
-	a, e := newApp(newHub(socket), base+"/static", host, lan, string(hash))
+	crt, e := os.ReadFile(base + "/config/server.crt")
+	if e != nil {
+		return e
+	}
+	id := sha256.Sum256(crt)
+	sys := "OpenWrt"
+	if ver, err := os.ReadFile("/etc/openwrt_version"); err == nil {
+		sys += " " + strings.TrimSpace(string(ver))
+	}
+	name, e := os.Hostname()
+	if e != nil || name == "" {
+		name = "Flint 4"
+	}
+	opts := kvm.OpenWrtOptions{ConfigPath: base + "/config/userdata/kvm_config.json", PasswordHash: strings.TrimSpace(string(hash)), DeviceID: "flint-" + hex.EncodeToString(id[:8]), SKU: "gl-be14000", Name: name, SystemVersion: sys}
+	a, e := newApp(newHub(socket), base+"/static", host, lan, opts)
 	if e != nil {
 		return e
 	}

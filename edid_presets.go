@@ -1,3 +1,5 @@
+//go:build !jetkvm_openwrt
+
 package kvm
 
 import "github.com/jetkvm/kvm/internal/native"

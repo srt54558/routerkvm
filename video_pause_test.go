@@ -1,4 +1,4 @@
-//go:build linux && arm
+//go:build !jetkvm_openwrt && linux && arm
 
 package kvm
 

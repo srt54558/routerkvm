@@ -1,4 +1,6 @@
-package main
+//go:build jetkvm_openwrt
+
+package flint
 
 import (
 	"encoding/json"
@@ -16,7 +18,8 @@ func TestViewLeaseIsSessionBoundSingleUseAndRevocable(t *testing.T) {
 		w := req(a, "POST", "/auth/login-local", "{\"password\":\"test-secret\"}", origin, ip, nil)
 		return w.Result().Cookies()[0]
 	}
-	one, two := getCookie(), getCookie()
+	one := getCookie()
+	two := &http.Cookie{Name: one.Name, Value: "another-session"}
 	w := req(a, "POST", "/flint/open", "", origin, ip, one)
 	var v struct{ ID string }
 	if w.Code != 200 || json.NewDecoder(w.Body).Decode(&v) != nil || v.ID == "" {

@@ -1,3 +1,5 @@
+//go:build !jetkvm_openwrt
+
 package kvm
 
 import (
@@ -26,26 +28,6 @@ import (
 	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/jetkvm/kvm/internal/utils"
 )
-
-type JSONRPCRequest struct {
-	JSONRPC string         `json:"jsonrpc"`
-	Method  string         `json:"method"`
-	Params  map[string]any `json:"params,omitempty"`
-	ID      any            `json:"id,omitempty"`
-}
-
-type JSONRPCResponse struct {
-	JSONRPC string `json:"jsonrpc"`
-	Result  any    `json:"result,omitempty"`
-	Error   any    `json:"error,omitempty"`
-	ID      any    `json:"id"`
-}
-
-type JSONRPCEvent struct {
-	JSONRPC string `json:"jsonrpc"`
-	Method  string `json:"method"`
-	Params  any    `json:"params,omitempty"`
-}
 
 type DisplayRotationSettings struct {
 	Rotation string `json:"rotation"`
@@ -197,10 +179,6 @@ func onRPCMessage(message webrtc.DataChannelMessage, session *Session) {
 		ID:      request.ID,
 	}
 	writeJSONRPCResponse(response, session)
-}
-
-func rpcGetDeviceID() (string, error) {
-	return GetDeviceID(), nil
 }
 
 func rpcReboot(force bool) error {

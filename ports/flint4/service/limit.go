@@ -1,4 +1,6 @@
-package main
+//go:build jetkvm_openwrt
+
+package flint
 
 import (
 	"net"

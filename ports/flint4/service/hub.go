@@ -1,4 +1,6 @@
-package main
+//go:build jetkvm_openwrt
+
+package flint
 
 import (
 	"context"
@@ -20,6 +22,7 @@ type hub struct {
 	run     uint64
 	state   string
 	frames  uint64
+	bytes   uint64
 	last    time.Time
 	socket  string
 }
@@ -27,6 +30,7 @@ type stats struct {
 	State   string `json:"state"`
 	Viewers int    `json:"viewers"`
 	Frames  uint64 `json:"frames"`
+	Bytes   uint64 `json:"bytes"`
 	Age     int64  `json:"age_ms"`
 }
 
@@ -76,6 +80,7 @@ func (h *hub) publish(run uint64, b []byte) {
 		return
 	}
 	h.frames++
+	h.bytes += uint64(len(b))
 	h.last = time.Now()
 	h.state = "streaming"
 	for ch := range h.clients {
@@ -92,7 +97,7 @@ func (h *hub) publish(run uint64, b []byte) {
 func (h *hub) status() stats {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	s := stats{h.state, len(h.clients), h.frames, -1}
+	s := stats{h.state, len(h.clients), h.frames, h.bytes, -1}
 	if !h.last.IsZero() {
 		s.Age = time.Since(h.last).Milliseconds()
 		if s.Age > 3500 && s.State == "streaming" {

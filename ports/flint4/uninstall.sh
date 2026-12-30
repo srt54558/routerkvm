@@ -14,7 +14,7 @@ rmdir /var/run/jetkvm-flint 2>/dev/null || true
 # user-added files so uninstall never recursively deletes an unrelated addition.
 cd "$d"
 while read -r digest file; do case "$file" in static/*|bin/jetkvm-flint|bin/ugreen-capture|jetkvm-flint.init|uninstall.sh|PORT-ID) rm -f -- "$file";; esac; done < SHA256SUMS
-rm -f SHA256SUMS config/server.key config/server.crt config/password.sha256
+rm -f SHA256SUMS config/server.key config/server.crt config/password.sha256 config/password.bcrypt config/userdata/kvm_config.json config/userdata/kvm_config.json.tmp
 find . -depth -type d -empty -exec rmdir {} \; 2>/dev/null || true
 cd /; rmdir "$d" 2>/dev/null || true
 
