@@ -15,6 +15,16 @@ if [ ! -e "$keys/jetkvm-local.rsa" ]; then openssl genrsa -out "$keys/jetkvm-loc
 chmod 600 "$keys/jetkvm-local.rsa"; openssl rsa -in "$keys/jetkvm-local.rsa" -pubout -out "$pkg/jetkvm-local.rsa.pub" 2>/dev/null
 mkdir -p "$stage/root/opt/jetkvm-flint" "$stage/root/etc/init.d" "$stage/ids" "$stage/keys"
 tar xzf "$out/release.tar.gz" -C "$stage/root/opt/jetkvm-flint"
+# Inspect the actual ELF extracted from this payload. Never package a stale
+# standalone pilot binary, wrong architecture, or local development revision.
+govar="${GO_TOOL:-go}"
+"$govar" version -m "$stage/root/opt/jetkvm-flint/bin/jetkvm-flint" > "$stage/buildinfo"
+grep -Eq 'path[[:space:]]+github.com/jetkvm/kvm/cmd$' "$stage/buildinfo"
+grep -Eq 'mod[[:space:]]+github.com/jetkvm/kvm[[:space:]]' "$stage/buildinfo"
+grep -q -- '-tags=jetkvm_openwrt,' "$stage/buildinfo"
+grep -q 'GOARCH=arm64' "$stage/buildinfo"; grep -q 'GOOS=linux' "$stage/buildinfo"; grep -q 'CGO_ENABLED=0' "$stage/buildinfo"
+grep -q "vcs.revision=$(git -C "$repo" rev-parse HEAD)" "$stage/buildinfo"
+grep -q 'vcs.modified=false' "$stage/buildinfo"
 # Package manager, not a bespoke rm script, owns the installed program files.
 # Package only fixed application binaries/assets/init script, never keys/config.
 cd "$stage/root/opt/jetkvm-flint"

@@ -1,21 +1,22 @@
 // Real deployed API, cert pinned through SSH. CANDIDATE_UI=1 replaces ONLY static
 // response bytes inside this ephemeral browser, enabling qualification pre-deploy.
-// No HID, screenshots of the target or application changes. An optional screenshot
-// masks the entire live image. No other session is ever stopped.
+// A real upstream login replaces the previous device login: use --live ONLY
+// in a user-approved maintenance window, before handing over the new service.
+// Offline mode changes no real app state. Optional screenshots mask all video.
 const {chromium,webkit}=require("../../ui/node_modules/playwright"),fs=require("fs"),path=require("path"),crypto=require("crypto"),tls=require("tls");
 const repo=path.resolve(__dirname,"../.."),base=path.dirname(repo),addr=process.env.FLINT_TEST_URL||"https://10.20.10.1:9443",origin=new URL(addr);
 const offline=!!process.env.FLINT_TEST_URL; if(offline&&origin.hostname!=="127.0.0.1")throw Error("Fixture must be loopback"); if(!offline&&!process.argv.includes("--live"))throw Error("Use offline fixture or explicitly request --live");
-const pem=offline?null:fs.readFileSync(path.join(base,"Flint-access/router-viewer.crt"));
-const cert=offline?null:new crypto.X509Certificate(pem),pin=cert?crypto.createHash("sha256").update(cert.publicKey.export({type:"spki",format:"der"})).digest("base64"):null;
+const pem=offline?(process.env.FLINT_TEST_CERT?fs.readFileSync(process.env.FLINT_TEST_CERT):null):fs.readFileSync(path.join(base,"Flint-access/router-viewer.crt"));
+const cert=pem?new crypto.X509Certificate(pem):null,pin=cert?crypto.createHash("sha256").update(cert.publicKey.export({type:"spki",format:"der"})).digest("base64"):null;
 const pwd=offline?"local-fixture-password":fs.readFileSync(path.join(base,"Flint-access/password.txt"),"utf8").trim();const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
  const wk=process.env.TEST_WEBKIT==="1", mobile=wk||process.env.MOBILE==="1", override=process.env.CANDIDATE_UI==="1";
  // Before starting the disposable non-interactive WebKit context, verify the
  // exact target leaf against the SSH-fetched certificate; never alter system trust.
- if(!offline) await new Promise((ok,fail)=>{const s=tls.connect({host:origin.hostname,port:origin.port,ca:pem},()=>{const f=s.getPeerCertificate().fingerprint256;s.end();f===cert.fingerprint256?ok():fail(Error("TLS pin mismatch"))});s.once("error",fail);});
+ if(pem) await new Promise((ok,fail)=>{const s=tls.connect({host:origin.hostname,port:origin.port,ca:pem},()=>{const f=s.getPeerCertificate().fingerprint256;s.end();f===cert.fingerprint256?ok():fail(Error("TLS pin mismatch"))});s.once("error",fail);});
  const b=wk?await webkit.launch({executablePath:path.join(repo,".flint-build/webkit-test/pw_run.sh"),headless:true}):await chromium.launch({executablePath:"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",args:pin?["--ignore-certificate-errors-spki-list="+pin]:[]});
  try{
- const ctx=await b.newContext({viewport:mobile?{width:390,height:844}:{width:1536,height:864},ignoreHTTPSErrors:!offline&&wk,isMobile:mobile,hasTouch:mobile}),p=await ctx.newPage();p.setDefaultTimeout(16000);
+ const ctx=await b.newContext({viewport:mobile?{width:390,height:844}:{width:1536,height:864},ignoreHTTPSErrors:!!pem&&wk,isMobile:mobile,hasTouch:mobile}),p=await ctx.newPage();p.setDefaultTimeout(16000);
  console.log("Test browser connected to "+(offline?"offline fixture":"real router"));
  const errors=[],unexpected=[],originSet=new Set(), calls=new Set();
  p.on("pageerror",e=>{errors.push(e.message);console.error("Page error:",e.message)});p.on("websocket",ws=>unexpected.push("unexpected WebSocket to "+new URL(ws.url()).pathname));
