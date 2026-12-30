@@ -1,3 +1,4 @@
+import { flintProfile } from "@/flint/transport";
 import { FocusTrap } from "focus-trap-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -127,6 +128,9 @@ const loader: LoaderFunction = ({ params }: LoaderFunctionArgs) => {
   return isOnDevice ? deviceLoader() : cloudLoader(params);
 };
 
+// A JPEG-over-HTTPS profile has no ICE path or RTP packet statistics to diagnose.
+const useTransportStats = flintProfile ? () => {} : useConnectionStats;
+const useTransportDiagnosis = flintProfile ? () => {} : useDiagnosisEngine;
 export default function KvmIdRoute() {
   const setCapabilities = useDeviceStore(state => state.setCapabilities);
   const setAppVersion = useDeviceStore(state => state.setAppVersion);
@@ -176,6 +180,19 @@ export default function KvmIdRoute() {
 
   const location = useLocation();
   const [displayHostname, setDisplayHostname] = useState<string | null>(null);
+  useEffect(()=>{
+    if(!flintProfile) return;
+    const c=new AbortController();
+    void fetch("/flint/platform",{cache:"no-store",signal:c.signal}).then(async r=>{
+      if(!r.ok)return;const p=await r.json();if(c.signal.aborted)return;
+      if(typeof p.name==="string")setDisplayHostname(p.name);
+      if(typeof p.appVersion==="string")setAppVersion(p.appVersion);
+      if(typeof p.systemVersion==="string")setSystemVersion(p.systemVersion);
+      if(Array.isArray(p.capabilities))setCapabilities(p.capabilities.filter((x:unknown)=>typeof x==="string"));
+    }).catch(()=>{});
+    return ()=>c.abort();
+  },[setAppVersion,setSystemVersion,setCapabilities]);
+
 
   const { otaState, setOtaState } = useUpdateStore();
   const setStorageDownload = useStorageDownloadStore(state => state.setDownload);
@@ -297,8 +314,8 @@ export default function KvmIdRoute() {
     onPeerConnection: attachPeerConnection,
   });
 
-  useConnectionStats();
-  useDiagnosisEngine({
+  useTransportStats();
+  useTransportDiagnosis({
     deviceId: params.id,
     socketOpen,
     paused: location.pathname.includes("other-session"),
@@ -826,7 +843,7 @@ export default function KvmIdRoute() {
       <div className="relative h-full">
         <FocusTrap
           paused={
-            disableVideoFocusTrap ||
+            flintProfile || disableVideoFocusTrap ||
             isPhone ||
             terminalType !== "none" ||
             (statsInSheet && connectionStatsOpen)

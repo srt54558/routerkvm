@@ -1,3 +1,4 @@
+import { flintProfile } from "@/flint/transport";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useLoaderData, type LoaderFunction } from "react-router";
 
@@ -90,7 +91,7 @@ export default function SettingsAccessIndexRoute() {
   const tls = useCapability("tls");
   const [tlsCert, setTlsCert] = useState<string>("");
   const [tlsKey, setTlsKey] = useState<string>("");
-  const [sessionTimeout, setSessionTimeout] = useState<string>("0");
+  const [sessionTimeout, setSessionTimeout] = useState<string>(flintProfile?"":"0");
   const [hostnames, setHostnames] = useState<string | null>(null);
   const [hostnamesError, setHostnamesError] = useState<string | null>(null);
 
@@ -102,6 +103,7 @@ export default function SettingsAccessIndexRoute() {
   }, [send]);
 
   useEffect(() => {
+    if(flintProfile)return;
     setIsSavingLocalAccess(false);
     setConfirmLocalAccessOff(false);
     const eventsBefore = localAccessEvents.current;
@@ -132,6 +134,7 @@ export default function SettingsAccessIndexRoute() {
 
   const hostnamesRead = useRef(0);
   useEffect(() => {
+    if(flintProfile)return;
     const read = ++hostnamesRead.current;
     setHostnames(null);
     send("getExtraHostnames", {}, (resp: JsonRpcResponse) => {
@@ -289,6 +292,7 @@ export default function SettingsAccessIndexRoute() {
               <Button
                 size="SM"
                 theme="light"
+                disabled={flintProfile}
                 text={m.access_disable_protection()}
                 onClick={() => {
                   navigateTo("./local-auth", { state: { init: "deletePassword" } });
@@ -316,6 +320,7 @@ export default function SettingsAccessIndexRoute() {
                 <Button
                   size="SM"
                   theme="light"
+                  disabled={flintProfile}
                   text={m.access_change_password_button()}
                   onClick={() => {
                     navigateTo("./local-auth", { state: { init: "updatePassword" } });
@@ -330,8 +335,10 @@ export default function SettingsAccessIndexRoute() {
               <Select
                 size="SM"
                 value={sessionTimeout}
+                disabled={flintProfile && !sessionTimeout}
+                data-testid="local-session-timeout"
                 onChange={next => handleSessionTimeoutChange(next)}
-                options={sessionTimeoutOptions(sessionTimeout)}
+                options={sessionTimeoutOptions(sessionTimeout).filter(o=>!flintProfile || (o.value!=="0" && o.value!==""))}
               />
             </SettingsItem>
           </>
@@ -411,7 +418,7 @@ export default function SettingsAccessIndexRoute() {
         </SettingsSection>
       )}
 
-      <SettingsSection>
+      {!flintProfile && <SettingsSection>
         <SettingsItem
           title={m.access_extra_hostnames_title()}
           description={m.access_extra_hostnames_description()}
@@ -439,7 +446,7 @@ export default function SettingsAccessIndexRoute() {
             onClick={saveExtraHostnames}
           />
         </div>
-      </SettingsSection>
+      </SettingsSection>}
 
       <ConfirmDialog
         open={confirmLocalAccessOff}

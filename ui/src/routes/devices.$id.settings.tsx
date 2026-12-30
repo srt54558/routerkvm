@@ -1,3 +1,4 @@
+import { flintProfile } from "@/flint/transport";
 import { ArrowLeftIcon } from "@phosphor-icons/react/ArrowLeft";
 import { CaretLeftIcon } from "@phosphor-icons/react/CaretLeft";
 import { GlobeHemisphereWestIcon } from "@phosphor-icons/react/GlobeHemisphereWest";
@@ -221,7 +222,7 @@ export default function SettingsRoute() {
         </div>
 
         <SettingsSidebar
-          clusters={clusters}
+          clusters={flintProfile ? clusters.map(group=>group.map(d=>({...d,disabled:!["general","video","appearance","access"].includes(d.to)}))) : clusters}
           active={provider ? remoteAccess.to : active?.to}
           panels={panels}
           list={!isWide}

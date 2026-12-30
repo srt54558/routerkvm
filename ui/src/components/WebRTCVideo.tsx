@@ -1,3 +1,5 @@
+import { flintProfile } from "@/flint/transport";
+import MjpegSurface from "@/flint/MjpegSurface";
 import { KeyboardOffIcon } from "@solar-icons/react/linear/keyboard-off";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -802,6 +804,7 @@ export default function WebRTCVideo({
   // Setup Keyboard Events
   useEffect(
     function setupKeyboardEvents() {
+      if (flintProfile) return;
       const abortController = new AbortController();
       const signal = abortController.signal;
 
@@ -1143,13 +1146,13 @@ export default function WebRTCVideo({
       >
         <div className="flex flex-col">
           <Actionbar
-            requestFullscreen={requestFullscreen}
-            disabled={peerConnection?.connectionState !== "connected"}
+            requestFullscreen={flintProfile ? async () => { await fullscreenContainerRef.current?.requestFullscreen?.(); } : requestFullscreen}
+            disabled={!flintProfile && peerConnection?.connectionState !== "connected"}
             lead={barLead}
             trail={barTrail}
           />
           <fieldset disabled={peerConnection?.connectionState !== "connected"} className="contents">
-            <MacroBar />
+            {!flintProfile && <MacroBar />}
           </fieldset>
         </div>
       </div>
@@ -1165,7 +1168,7 @@ export default function WebRTCVideo({
                       ref={fullscreenContainerRef}
                       className="relative flex h-full w-full items-center justify-center"
                     >
-                      <video
+                      {flintProfile ? <MjpegSurface style={videoStyle}/> : <video
                         ref={videoElm}
                         autoPlay
                         controls={false}
@@ -1185,7 +1188,7 @@ export default function WebRTCVideo({
                             "scale-[0.985] opacity-0!": videoHidden,
                           },
                         )}
-                      />
+                      />}
                       {audioEnabled && <audio ref={audioElm} autoPlay playsInline hidden />}
                       {pasteField && <TypingField ref={setFullscreenField} />}
                       {typingField && (
@@ -1210,7 +1213,7 @@ export default function WebRTCVideo({
                       <AgentVideoOverlay />
                       <VideoTouch
                         video={videoElm}
-                        enabled={mouseMode === "absolute" && !isOcrMode && !watching}
+                        enabled={!flintProfile && mouseMode === "absolute" && !isOcrMode && !watching}
                         send={sample => {
                           cancelPendingPosition.current?.();
                           absMouseMoveHandler(sample);
@@ -1260,7 +1263,7 @@ export default function WebRTCVideo({
                         </div>
                       )}
                       <AnimatePresence>
-                        {showDiagnosis && (
+                        {!flintProfile && showDiagnosis && (
                           <motion.div
                             ref={diagnosisRef}
                             className="absolute inset-0"
@@ -1288,7 +1291,7 @@ export default function WebRTCVideo({
                       />
                     </div>
                   </div>
-                  <VirtualKeyboard />
+                  {!flintProfile && <VirtualKeyboard />}
                 </div>
               </div>
             </div>

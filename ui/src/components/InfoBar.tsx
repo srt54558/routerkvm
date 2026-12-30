@@ -1,3 +1,4 @@
+import { flintProfile,useFlintTransport } from "@/flint/transport";
 import { type ReactNode, useMemo } from "react";
 
 import { useConnectionStatsStore } from "@/connection/store";
@@ -152,8 +153,10 @@ export default function InfoBar({ deviceName }: { deviceName?: string | null }) 
   const hasOsServices = useCapability("os_services");
 
   const peerConnectionState = useRTCStore(state => state.peerConnectionState);
-  const device = deviceStatus(peerConnectionState);
-  const usb = usbStatus(usbState, peerConnectionState === "connected");
+  const ft=useFlintTransport();
+  const actual: {status:string;tone:Tone}={status:ft.paused?"Paused":ft.localFrame&&ft.status==="streaming"?"MJPEG · Live":ft.status==="device-busy"?"Capture busy":"Waiting for HDMI",tone:ft.localFrame&&ft.status==="streaming"?"ok":"idle"};
+  const device = flintProfile ? actual : deviceStatus(peerConnectionState);
+  const usb = flintProfile ? {status:"View only",tone:"idle" as const} : usbStatus(usbState, peerConnectionState === "connected");
 
   const keyboardAvailable = usbState === "configured" && rpcHidReady;
 

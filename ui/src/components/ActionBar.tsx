@@ -1,3 +1,4 @@
+import { flintProfile } from "@/flint/transport";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { ClipboardTextIcon } from "@solar-icons/react/linear/clipboard-text";
 import { CodeSquareIcon } from "@solar-icons/react/linear/code-square";
@@ -405,7 +406,7 @@ export default function Actionbar({
       children: terminals,
     },
   ];
-  const left = candidates.filter(action => action !== false);
+  const left = candidates.filter(action => action !== false).map(action=>flintProfile ? {...action, disabled:true, panel:undefined, onClick:undefined, children:undefined, signal:undefined} : action);
 
   const quiet: Item[] = [
     {

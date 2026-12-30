@@ -1,3 +1,4 @@
+import { flintProfile } from "@/flint/transport";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 
@@ -10,7 +11,7 @@ import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
-import { useCapability, useFailsafeModeStore } from "@hooks/stores";
+import { useCapability, useFailsafeModeStore, useDeviceStore } from "@hooks/stores";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
@@ -25,6 +26,7 @@ export default function SettingsGeneralRoute({
   confirmReboot?: boolean;
 }) {
   const { send } = useJsonRpc();
+  const appVersion=useDeviceStore(s=>s.appVersion),systemVersion=useDeviceStore(s=>s.systemVersion);
   const { navigateTo } = useDeviceUiNavigation();
   const navigate = useNavigate();
   const { setFailsafeMode } = useFailsafeModeStore();
@@ -32,7 +34,7 @@ export default function SettingsGeneralRoute({
   const [rebooting, setRebooting] = useState(false);
 
   useEffect(() => {
-    if (confirmReboot) setRebootOpen(true);
+    if (!flintProfile && confirmReboot) setRebootOpen(true);
   }, [confirmReboot]);
 
   const reboot = async () => {
@@ -42,7 +44,7 @@ export default function SettingsGeneralRoute({
     setFailsafeMode(false, "");
     navigateTo("/");
   };
-  const [autoUpdate, setAutoUpdate] = useState(true);
+  const [autoUpdate, setAutoUpdate] = useState(!flintProfile);
   const [devChannel, setDevChannel] = useState(false);
   const [devChannelPending, setDevChannelPending] = useState(false);
   // Auto-update also updates OS Services on the connected computer.
@@ -50,6 +52,7 @@ export default function SettingsGeneralRoute({
   const removableStorage = useCapability("removable_storage");
   const [confirmFactoryReset, setConfirmFactoryReset] = useState(false);
   useEffect(() => {
+    if (flintProfile) return;
     send("getAutoUpdateState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) return;
       setAutoUpdate(resp.result as boolean);
@@ -109,12 +112,12 @@ export default function SettingsGeneralRoute({
         description={m.general_page_description()}
       />
 
-      <SettingsSection>
-        <DeviceUpdate
+      <fieldset disabled={flintProfile} className="contents"><SettingsSection>
+        {flintProfile ? <SettingsItem title="JetKVM" description={<><span className="block">OpenWrt native build · GL-BE14000</span>{appVersion && <span className="block">{m.general_app_version({version:appVersion})}</span>}{systemVersion && <span className="block">{m.general_system_version({version:systemVersion})}</span>}<span className="block">Router updates and power are managed by GL.iNet.</span></>}/> : <DeviceUpdate
           checkOnOpen={checkForUpdates}
           preRelease={devChannel}
           channelPending={devChannelPending}
-        />
+        />}
         <SettingsItem
           title={m.general_auto_update_title()}
           description={
@@ -174,11 +177,12 @@ export default function SettingsGeneralRoute({
         />
       </SettingsSection>
 
+      </fieldset>
       <ConfirmDialog
         open={rebootOpen}
         onClose={() => {
           setRebootOpen(false);
-          if (confirmReboot) navigate("..");
+          if (!flintProfile && confirmReboot) navigate("..");
         }}
         title={m.general_reboot_dialog_title()}
         description={m.general_reboot_description()}

@@ -86,6 +86,21 @@ export function useJsonRpc(
       params: unknown,
       callback?: (resp: JsonRpcResponse) => void,
     ): Promise<boolean> => {
+      // Same JSON-RPC method and response contract; on the portable device
+      // profile, controls use authenticated HTTPS instead of an RTC channel.
+      // No synthetic RTC session or unsupported operation is reported as success.
+      if(import.meta.env.VITE_FLINT_VIEW_ONLY === "1"){
+        const id=++requestCounter;
+        const fail=(message:string,code:number)=>{callback?.({id,jsonrpc:"2.0",error:{message,code}});return false;};
+        if(!["getLocalVersion","getDeviceID","getDeviceCapabilities","getLocalAuthSessionTimeout","setLocalAuthSessionTimeout"].includes(method))return fail("Unavailable on this hardware profile",-32601);
+        try{
+          const r=await fetch("/flint/rpc",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,jsonrpc:"2.0",method,params})});
+          if(!r.ok)return fail("Local RPC unavailable",-32001);
+          const answer=await r.json() as JsonRpcResponse;
+          if(answer.id!==id||answer.jsonrpc!=="2.0")return fail("Invalid device response",-32603);
+          callback?.(answer);return !("error" in answer);
+        }catch{return fail("Device unreachable",-32002);}
+      }
       if (rpcDataChannel?.readyState !== "open") return false;
 
       // Check if method is blocked in failsafe mode

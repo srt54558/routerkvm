@@ -1,3 +1,4 @@
+import { flintProfile } from "@/flint/transport";
 import { useCallback, useEffect, useState } from "react";
 
 import { JsonRpcResponse, useJsonRpc } from "@/hooks/useJsonRpc";
@@ -91,6 +92,7 @@ export default function SettingsVideoRoute() {
   } = useSettingsStore();
 
   useEffect(() => {
+    if (flintProfile) return;
     let active = true;
     setSupportedCodecs(null);
     setCodecLoadFailed(false);
@@ -116,6 +118,7 @@ export default function SettingsVideoRoute() {
   }, [send, codecLoadAttempt]);
 
   useEffect(() => {
+    if (flintProfile) return;
     void send("getStreamQualityFactor", {}, (resp: JsonRpcResponse) => {
       setStreamQualityLoading(false);
       if ("error" in resp) return;
@@ -138,6 +141,7 @@ export default function SettingsVideoRoute() {
   }, [send]);
 
   useEffect(() => {
+    if (flintProfile) return;
     let active = true;
     setEdidLoading(true);
     // Classify the current value only after the device's preset list arrives.
@@ -275,6 +279,7 @@ export default function SettingsVideoRoute() {
       <SettingsPageHeader title={m.video_title()} description={m.video_description()} />
 
       <SettingsSection>
+        {flintProfile ? <SettingsItem title={m.video_codec_title()} description="UGREEN native JPEG frames are sent directly over private HTTPS. The browser decodes them.">MJPEG</SettingsItem> : <>
         <SettingsItem
           title={m.video_stream_quality_title()}
           description={m.video_stream_quality_description()}
@@ -315,6 +320,7 @@ export default function SettingsVideoRoute() {
           />
         </SettingsItem>
 
+        </>}
         <SettingsItem title={m.video_scaling_title()} description={m.video_scaling_description()}>
           <Select
             size="SM"
@@ -384,7 +390,7 @@ export default function SettingsVideoRoute() {
         </SettingsItem>
       </SettingsSection>
 
-      <SettingsSection>
+      {!flintProfile && <SettingsSection>
         <SettingsItem
           title={m.video_edid_title()}
           description={m.video_edid_description()}
@@ -456,9 +462,9 @@ export default function SettingsVideoRoute() {
             onChange={e => handleDisableHostDisplayWhenIdleChange(e.target.checked)}
           />
         </SettingsItem>
-      </SettingsSection>
+      </SettingsSection>}
 
-      {debugMode && (
+      {!flintProfile && debugMode && (
         <SettingsSection>
           <SettingsItem
             title={m.video_debugging_info_title()}
