@@ -12,11 +12,13 @@ const mqttMaxStateBytes = 256
 // mqttTelemetry is the complete, fixed telemetry schema published to
 // <base_topic>/state. No user, request, password or router data is included.
 type mqttTelemetry struct {
-	State   string `json:"state"`
-	Viewers int    `json:"viewers"`
-	Frames  uint64 `json:"frames"`
-	Bytes   uint64 `json:"bytes"`
-	AgeMS   int64  `json:"age_ms"`
+	State     string  `json:"state"`
+	Viewers   int     `json:"viewers"`
+	Frames    uint64  `json:"frames"`
+	Bytes     uint64  `json:"bytes"`
+	SourceFPS float64 `json:"source_fps"`
+	SourceBPS float64 `json:"source_bps"`
+	AgeMS     int64   `json:"age_ms"`
 }
 
 type haMQTTDevice struct {
@@ -62,6 +64,7 @@ func buildMQTTDiscovery(id mqttIdentity, base, prefix, availability, stateTopic 
 		{"frames", "Frames Captured", "{{ value_json.frames }}", "", "", "total_increasing", "mdi:filmstrip", "diagnostic"},
 		{"bytes", "Capture Bytes", "{{ value_json.bytes }}", "B", "data_size", "total_increasing", "mdi:database", "diagnostic"},
 	}
+	specs = append(specs, struct{ object, name, template, unit, deviceClass, stateClass, icon, category string }{"source_fps", "Capture frame rate", "{{ value_json.source_fps }}", "fps", "", "measurement", "mdi:filmstrip", ""}, struct{ object, name, template, unit, deviceClass, stateClass, icon, category string }{"source_bps", "Stream bandwidth", "{{ value_json.source_bps }}", "bit/s", "data_rate", "measurement", "mdi:speedometer", ""})
 	msgs := make([]mqttMessage, 0, len(specs))
 	for _, s := range specs {
 		payload, err := json.Marshal(haMQTTDiscovery{
@@ -118,6 +121,9 @@ func (m *mqttManager) telemetry() mqttTelemetry {
 	if t.Viewers > maxViewers {
 		t.Viewers = maxViewers
 	}
+	mode := m.app.h.modeState(false)
+	t.SourceFPS = mode.MeasuredFPS
+	t.SourceBPS = mode.MeasuredBPS
 	t.Frames = s.Frames
 	t.Bytes = s.Bytes
 	if s.Age >= -1 {

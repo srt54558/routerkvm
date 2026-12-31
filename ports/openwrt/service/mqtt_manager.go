@@ -36,6 +36,11 @@ type mqttManagerOptions struct {
 }
 
 type mqttManager struct {
+	additional    []mqttFeatures
+	discoveryRoot string
+	liveClient    mqtt.Client
+	mqttFeatures
+	clearDiscovery  bool
 	app             *app
 	identity        mqttIdentity
 	baseTopic       string
@@ -184,6 +189,8 @@ func newMQTTManager(a *app, cfg mqttConfig, id mqttIdentity, opts mqttManagerOpt
 
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &mqttManager{
+		mqttFeatures: cfg.mqttFeatures,
+		additional:   cfg.Extra, discoveryRoot: prefix,
 		app:             a,
 		identity:        id,
 		baseTopic:       base,
@@ -324,7 +331,7 @@ func (m *mqttManager) session() (bool, error) {
 	opts.SetWriteTimeout(m.publishTimeout)
 	opts.SetAutoReconnect(false)
 	opts.SetConnectRetry(false)
-	opts.SetOrderMatters(false)
+	opts.SetOrderMatters(true)
 	opts.SetProtocolVersion(4)
 	opts.SetWill(m.availability, "offline", 1, true)
 	if m.tlsConfig != nil {
@@ -371,9 +378,20 @@ func (m *mqttManager) session() (bool, error) {
 		client.Disconnect(0)
 		return false, m.ctx.Err()
 	}
+	cancelFeatures, err := m.startFeatureSet(client)
+	if err != nil {
+		client.Disconnect(0)
+		return true, err
+	}
+	defer cancelFeatures()
+	m.mu.Lock()
+	m.liveClient = client
+	m.mu.Unlock()
+	defer func() { m.mu.Lock(); m.liveClient = nil; m.mu.Unlock() }()
 	m.markConnected()
 	if err := m.publishInitial(client); err != nil {
 		if m.ctx.Err() != nil {
+			m.clearOnStop(client)
 			m.publishOffline(client)
 			client.Disconnect(250)
 		} else {
@@ -387,6 +405,7 @@ func (m *mqttManager) session() (bool, error) {
 	for {
 		select {
 		case <-m.ctx.Done():
+			m.clearOnStop(client)
 			m.publishOffline(client)
 			client.Disconnect(250)
 			cancelAttempt()
@@ -401,6 +420,7 @@ func (m *mqttManager) session() (bool, error) {
 		case <-ticker.C:
 			if err := m.publishState(client); err != nil {
 				if m.ctx.Err() != nil {
+					m.clearOnStop(client)
 					m.publishOffline(client)
 					client.Disconnect(250)
 					cancelAttempt()

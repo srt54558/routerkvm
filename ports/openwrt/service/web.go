@@ -29,6 +29,10 @@ type app struct {
 	targetRuntime  registryRuntime
 	hidBinding     func(string) (hidbridge.Binding, bool)
 	replay         replayBuffer
+	power          powerService
+	integration    mqttSettings
+	haHub          func(string, string) (*hub, error)
+	haMAC          func(string) string
 	diag           diagnostics
 	automation     http.Handler
 	apiLog         *diagState
@@ -126,6 +130,30 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if p == "/flint/video.ws" {
 		a.videoWS(w, r)
+		return
+	}
+	if strings.HasPrefix(p, "/routerkvm/integrations/power/") {
+		a.powerHTTP(w, r)
+		return
+	}
+	if p == "/routerkvm/integrations/pxe" {
+		a.pxeHTTP(w, r)
+		return
+	}
+	if p == "/routerkvm/integrations/wake" {
+		a.wakeHTTP(w, r)
+		return
+	}
+	if p == "/routerkvm/integrations/presence" {
+		a.presenceHTTP(w, r)
+		return
+	}
+	if p == "/routerkvm/integrations/mqtt/test" {
+		a.testMQTT(w, r)
+		return
+	}
+	if p == "/routerkvm/integrations/mqtt" {
+		a.mqttHTTP(w, r)
 		return
 	}
 	if p == "/routerkvm/updates" {

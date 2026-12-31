@@ -188,3 +188,20 @@ func portableWakeRPC(r JSONRPCRequest) (any, error) {
 		return nil, errors.New("unknown Wake-on-LAN method")
 	}
 }
+
+// SendProfileWake submits a datagram for an already-enrolled target resolved by trusted app code.
+func SendProfileWake(mac, addr, cidr string) error {
+	hw, e := wolMAC(mac)
+	if e != nil {
+		return e
+	}
+	src, dst, e := wakeAddresses(OpenWrtOptions{ManagementAddress: addr, ManagementPrefix: cidr})
+	if e != nil {
+		return e
+	}
+	data := bytes.Repeat([]byte{0xff}, 6)
+	for i := 0; i < 16; i++ {
+		data = append(data, hw...)
+	}
+	return writeWakePacket(src, dst, data)
+}

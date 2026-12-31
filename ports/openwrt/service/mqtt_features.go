@@ -1,0 +1,441 @@
+//go:build jetkvm_openwrt
+
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/netip"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	mqtt "github.com/eclipse/paho.mqtt.golang"
+	kvm "github.com/jetkvm/kvm"
+)
+
+type mqttFeatures struct {
+	Target    string `json:"target,omitempty"`
+	Monitor   string `json:"monitor,omitempty"`
+	Camera    bool   `json:"camera,omitempty"`
+	Snapshot  bool   `json:"snapshot_button,omitempty"`
+	Wake      bool   `json:"wake_button,omitempty"`
+	Selectors bool   `json:"mode_selectors,omitempty"`
+}
+
+var slug = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}$")
+
+func (f mqttFeatures) active() bool { return f.Camera || f.Snapshot || f.Wake || f.Selectors }
+func (f *mqttFeatures) validate(c *mqttFileConfig) error {
+	if !f.active() {
+		return nil
+	}
+	if !slug.MatchString(f.Target) || !slug.MatchString(f.Monitor) {
+		return errors.New("select an explicit target and monitor ID")
+	}
+	if !c.UseTLS || c.Username == "" || c.Password == "" {
+		return errors.New("camera and controls require broker TLS, credentials and dedicated broker ACLs")
+	}
+	return nil
+}
+func (m *mqttManager) branch() string { return m.baseTopic + "/targets/" + m.Target + "/" + m.Monitor }
+func (m *mqttManager) bound() (*hub, error) {
+	if m.app.haHub == nil {
+		return nil, errors.New("target binding unavailable")
+	}
+	return m.app.haHub(m.Target, m.Monitor)
+}
+func (m *mqttManager) presence() string {
+	if m.app.haMAC == nil {
+		return "unknown"
+	}
+	return targetPresence(m.app, m.app.haMAC(m.Target))
+}
+func (a *app) presenceHTTP(w http.ResponseWriter, r *http.Request) {
+	if !a.authorized(r) {
+		http.Error(w, "Unauthorized", 401)
+		return
+	}
+	slot := r.URL.Query().Get("target")
+	if r.Method != "GET" || !slug.MatchString(slot) {
+		http.Error(w, "expected GET with target", 400)
+		return
+	}
+	state := "unknown"
+	if a.haMAC != nil {
+		state = targetPresence(a, a.haMAC(slot))
+	}
+	j(w, 200, map[string]string{"target": slot, "state": state, "source": "management LAN neighbor cache"})
+}
+func (m *mqttManager) entity(kind, obj, name string, extra map[string]any) mqttMessage {
+	node := m.identity.nodeID + "_" + m.Target + "_" + m.Monitor
+	for k, v := range map[string]any{"unique_id": "routerkvm_" + node + "_" + obj, "name": name, "availability_topic": m.availability, "device": map[string]any{"identifiers": []string{"routerkvm_" + node}, "name": m.identity.deviceName + " · " + m.Target + " / " + m.Monitor, "manufacturer": "RouterKVM", "model": m.identity.model}} {
+		extra[k] = v
+	}
+	b, _ := json.Marshal(extra)
+	return mqttMessage{m.discoveryPrefix() + "/" + kind + "/" + node + "/" + obj + "/config", b, true}
+}
+func (m *mqttManager) discoveryPrefix() string {
+	if m.discoveryRoot != "" {
+		return m.discoveryRoot
+	}
+	return "homeassistant"
+}
+func (m *mqttManager) featureWorkers() []*mqttManager {
+	workers := []*mqttManager{m}
+	for _, f := range m.additional {
+		w := &mqttManager{mqttFeatures: f, app: m.app, identity: m.identity, baseTopic: m.baseTopic, haDiscovery: m.haDiscovery, availability: m.availability, discoveryRoot: m.discoveryPrefix(), ctx: m.ctx, publishTimeout: m.publishTimeout}
+		workers = append(workers, w)
+	}
+	return workers
+}
+func (m *mqttManager) startFeatureSet(c mqtt.Client) (func(), error) {
+	var stops []func()
+	stop := func() {
+		for _, f := range stops {
+			f()
+		}
+	}
+	for _, w := range m.featureWorkers() {
+		f, e := w.startFeatures(c)
+		if e != nil {
+			stop()
+			return nil, e
+		}
+		stops = append(stops, f)
+	}
+	return stop, nil
+}
+func (m *mqttManager) featuresDiscovery(h *hub) []mqttMessage {
+	b := m.branch()
+	var out []mqttMessage
+	if m.Camera || m.Snapshot {
+		out = append(out, m.entity("camera", "hdmi", "HDMI preview", map[string]any{"topic": b + "/image"}))
+	}
+	if m.Snapshot {
+		out = append(out, m.entity("button", "snapshot", "Take snapshot", map[string]any{"command_topic": b + "/cmd/snapshot", "payload_press": "PRESS"}))
+	}
+	if m.Wake {
+		out = append(out, m.entity("button", "wake", "Wake target", map[string]any{"command_topic": b + "/cmd/wake", "payload_press": "PRESS"}))
+	}
+	out = append(out, m.entity("sensor", "presence", "Target presence", map[string]any{"state_topic": b + "/presence"}))
+	if m.Selectors && h != nil {
+		st := h.modeState(true)
+		rs, fs := map[string]bool{}, map[string]bool{}
+		for _, v := range st.Modes {
+			rs[fmt.Sprintf("%dx%d", v.Width, v.Height)] = true
+			fs[strconv.Itoa(v.FPS)] = true
+		}
+		for _, it := range []struct {
+			id   string
+			opts map[string]bool
+		}{{"resolution", rs}, {"fps", fs}} {
+			var opts []string
+			for v := range it.opts {
+				opts = append(opts, v)
+			}
+			sort.Strings(opts)
+			if len(opts) > 0 {
+				out = append(out, m.entity("select", it.id, it.id, map[string]any{"command_topic": b + "/cmd/" + it.id, "state_topic": b + "/" + it.id, "options": opts}))
+			}
+		}
+	}
+	return out
+}
+func (m *mqttManager) clearOnStop(client mqtt.Client) {
+	m.mu.Lock()
+	clear := m.clearDiscovery
+	m.mu.Unlock()
+	if !clear || !m.haDiscovery {
+		return
+	}
+	var topics []mqttMessage
+	topics = append(topics, m.discovery...)
+	for _, worker := range m.featureWorkers() {
+		if !worker.active() {
+			continue
+		}
+		for _, e := range [][2]string{{"camera", "hdmi"}, {"button", "snapshot"}, {"button", "wake"}, {"sensor", "presence"}, {"select", "fps"}, {"select", "resolution"}} {
+			topics = append(topics, worker.entity(e[0], e[1], "", map[string]any{}))
+		}
+	}
+	d := time.Now().Add(time.Second)
+	for _, msg := range topics {
+		left := time.Until(d)
+		if left <= 0 {
+			return
+		}
+		if !client.Publish(msg.topic, 1, true, []byte{}).WaitTimeout(left) {
+			return
+		}
+	}
+}
+func (m *mqttManager) startFeatures(c mqtt.Client) (func(), error) {
+	if !m.active() {
+		return func() {}, nil
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	h, _ := m.bound()
+	if m.haDiscovery {
+		for _, d := range m.featuresDiscovery(h) {
+			if err := m.publishMessage(c, d.topic, d.payload, true); err != nil {
+				cancel()
+				return nil, err
+			}
+		}
+	}
+	type action struct{ name, value string }
+	q := make(chan action, 4)
+	for _, cmd := range []struct {
+		n  string
+		on bool
+	}{{"snapshot", m.Snapshot}, {"wake", m.Wake}, {"fps", m.Selectors}, {"resolution", m.Selectors}} {
+		if !cmd.on {
+			continue
+		}
+		n := cmd.n
+		topic := m.branch() + "/cmd/" + n
+		tok := c.Subscribe(topic, 0, func(_ mqtt.Client, msg mqtt.Message) {
+			if msg.Retained() || msg.Duplicate() || msg.Topic() != topic || len(msg.Payload()) > 32 {
+				return
+			}
+			select {
+			case q <- action{n, string(msg.Payload())}:
+			default:
+			}
+		})
+		if !tok.WaitTimeout(3*time.Second) || tok.Error() != nil {
+			cancel()
+			return nil, errors.New("broker subscription unavailable")
+		}
+	}
+	var wg sync.WaitGroup
+	if m.Camera {
+		wg.Add(1)
+		go func() { defer wg.Done(); m.cameraLoop(ctx, c) }()
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		tick := time.NewTicker(5 * time.Second)
+		defer tick.Stop()
+		last := time.Time{}
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case x := <-q:
+				if ctx.Err() != nil {
+					return
+				}
+				if time.Since(last) < time.Second {
+					continue
+				}
+				last = time.Now()
+				_ = m.doCommand(ctx, c, x.name, x.value)
+			case <-tick.C:
+				if ctx.Err() != nil {
+					return
+				}
+				h, e := m.bound()
+				if m.Selectors && e == nil {
+					st := h.modeState(false)
+					if st.Active != nil {
+						_ = m.publishMessage(c, m.branch()+"/resolution", []byte(fmt.Sprintf("%dx%d", st.Active.Width, st.Active.Height)), false)
+						_ = m.publishMessage(c, m.branch()+"/fps", []byte(strconv.Itoa(st.Active.FPS)), false)
+					}
+				}
+				_ = m.publishMessage(c, m.branch()+"/presence", []byte(m.presence()), false)
+			}
+		}
+	}()
+	return func() { cancel(); wg.Wait() }, nil
+}
+func (m *mqttManager) image(ctx context.Context, c mqtt.Client, h *hub) error {
+	b, e := h.snapshotJPEG(ctx)
+	if e != nil {
+		return e
+	}
+	return m.publishImage(ctx, c, h, b)
+}
+func (m *mqttManager) cameraLoop(ctx context.Context, c mqtt.Client) {
+	var active *hub
+	var frames chan []byte
+	var leave func()
+	defer func() {
+		if leave != nil {
+			leave()
+		}
+	}()
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	last := time.Time{}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			h, e := m.bound()
+			if e != nil {
+				h = nil
+			}
+			if h != active {
+				if leave != nil {
+					leave()
+					leave = nil
+				}
+				frames = nil
+				active = nil
+				if h != nil {
+					ch, stop, e := h.subscribe(false)
+					if e == nil {
+						active = h
+						frames = ch
+						leave = stop
+					}
+				}
+			}
+		case b, ok := <-frames:
+			if !ok {
+				if leave != nil {
+					leave()
+					leave = nil
+				}
+				active = nil
+				frames = nil
+				continue
+			}
+			if time.Since(last) < time.Second {
+				continue
+			}
+			last = time.Now()
+			_ = m.publishImage(ctx, c, active, b)
+		}
+	}
+}
+func (m *mqttManager) publishImage(ctx context.Context, c mqtt.Client, h *hub, b []byte) error {
+	now, e := m.bound()
+	if e != nil || now != h || ctx.Err() != nil {
+		return errors.New("binding changed")
+	}
+	if len(b) == 0 || len(b) > 4<<20 {
+		return errors.New("invalid capture frame size")
+	}
+	t := c.Publish(m.branch()+"/image", 0, false, b)
+	if !t.WaitTimeout(m.publishTimeout) {
+		return errors.New("image publish timeout")
+	}
+	return t.Error()
+}
+func (m *mqttManager) doCommand(ctx context.Context, c mqtt.Client, cmd, v string) error {
+	if cmd == "wake" && v == "PRESS" && m.Wake {
+		if m.app.haMAC == nil {
+			return errors.New("target not configured")
+		}
+		return m.app.wakeProfile(m.Target)
+	}
+	h, e := m.bound()
+	if e != nil {
+		return e
+	}
+	if cmd == "snapshot" && m.Snapshot && v == "PRESS" {
+		return m.image(ctx, c, h)
+	}
+	if !m.Selectors {
+		return errors.New("mode selection disabled")
+	}
+	st := h.modeState(true)
+	want := st.Selected
+	switch cmd {
+	case "fps":
+		n, e := strconv.Atoi(v)
+		if e != nil {
+			return e
+		}
+		want.FPS = n
+	case "resolution":
+		w, s, ok := strings.Cut(v, "x")
+		if !ok {
+			return errors.New("invalid resolution")
+		}
+		want.Width, e = strconv.Atoi(w)
+		if e != nil {
+			return e
+		}
+		want.Height, e = strconv.Atoi(s)
+		if e != nil {
+			return e
+		}
+	default:
+		return errors.New("unknown command")
+	}
+	for _, m := range st.Modes {
+		if want == m {
+			return h.changeMode(ctx, want)
+		}
+	}
+	return errors.New("mode not advertised")
+}
+
+func (m *mqttManager) explicitMessage(ctx context.Context, topic string, b []byte) error {
+	m.mu.Lock()
+	cl := m.liveClient
+	m.mu.Unlock()
+	if cl == nil || !cl.IsConnectionOpen() {
+		return errors.New("MQTT not connected")
+	}
+	t := cl.Publish(topic, 0, false, b)
+	select {
+	case <-t.Done():
+		return t.Error()
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(3 * time.Second):
+		return errors.New("delivery unconfirmed")
+	}
+}
+
+func (a *app) wakeProfile(slot string) error {
+	if !slug.MatchString(slot) || a.haMAC == nil {
+		return errors.New("target not configured")
+	}
+	mac := a.haMAC(slot)
+	if mac == "" || targetPresence(a, mac) == "online" {
+		return errors.New("no MAC or target already reachable")
+	}
+	ap, e := netip.ParseAddrPort(a.host)
+	if e != nil {
+		return e
+	}
+	a.integration.wakeMu.Lock()
+	defer a.integration.wakeMu.Unlock()
+	if time.Since(a.integration.lastWake) < 2*time.Second {
+		return errors.New("wake rate limited")
+	}
+	if mac != a.haMAC(slot) {
+		return errors.New("binding changed")
+	}
+	a.integration.lastWake = time.Now()
+	return kvm.SendProfileWake(mac, ap.Addr().String(), a.lan.String())
+}
+func (a *app) wakeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !a.authorized(r) {
+		http.Error(w, "Unauthorized", 401)
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "POST required", 405)
+		return
+	}
+	if e := a.wakeProfile(r.URL.Query().Get("target")); e != nil {
+		http.Error(w, e.Error(), 409)
+		return
+	}
+	j(w, 200, map[string]string{"status": "wake packet submitted"})
+}

@@ -65,6 +65,8 @@ func TestMQTTEndToEndPublishesTelemetryDiscoveryAndOffline(t *testing.T) {
 		"homeassistant/sensor/test-install/viewers/config",
 		"homeassistant/sensor/test-install/frames/config",
 		"homeassistant/sensor/test-install/bytes/config",
+		"homeassistant/sensor/test-install/source_fps/config",
+		"homeassistant/sensor/test-install/source_bps/config",
 	}
 	snap := broker.waitFor(2*time.Second, func(s *mqttFakeSnapshot) bool {
 		if _, ok := s.lastPublish("test/flint/availability"); !ok {

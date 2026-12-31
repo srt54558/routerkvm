@@ -49,6 +49,8 @@ const (
 // <base>/config/mqtt.json (conventionally /opt/routerkvm/config/mqtt.json).
 // Unknown fields (including any insecure TLS opt-out) are rejected.
 type mqttFileConfig struct {
+	Extra []mqttFeatures `json:"additional_targets,omitempty"`
+	mqttFeatures
 	Enabled           bool   `json:"enabled"`
 	Broker            string `json:"broker"`
 	Port              int    `json:"port"`
@@ -62,6 +64,8 @@ type mqttFileConfig struct {
 }
 
 type mqttConfig struct {
+	Extra []mqttFeatures
+	mqttFeatures
 	Enabled           bool
 	Broker            string
 	Port              int
@@ -185,6 +189,28 @@ func resolveMQTTConfig(raw *mqttFileConfig, lan netip.Prefix, nodeID string) (mq
 		return cfg, nil
 	}
 	cfg.Enabled = true
+	if len(raw.Extra) > 7 {
+		return cfg, errors.New("up to eight targets are supported")
+	}
+	seen := map[string]bool{raw.Target + "/" + raw.Monitor: true}
+	for _, f := range raw.Extra {
+		if !f.active() {
+			continue
+		}
+		if e := f.validate(raw); e != nil {
+			return cfg, e
+		}
+		k := f.Target + "/" + f.Monitor
+		if seen[k] {
+			return cfg, errors.New("duplicate target and monitor")
+		}
+		seen[k] = true
+		cfg.Extra = append(cfg.Extra, f)
+	}
+	cfg.mqttFeatures = raw.mqttFeatures
+	if err := cfg.mqttFeatures.validate(raw); err != nil {
+		return cfg, err
+	}
 	cfg.UseTLS = raw.UseTLS
 
 	port := raw.Port

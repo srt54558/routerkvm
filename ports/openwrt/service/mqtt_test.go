@@ -368,10 +368,10 @@ func TestMQTTDiscoveryIsBoundedOutboundOnly(t *testing.T) {
 	}
 
 	msgs := buildMQTTDiscovery(id, "test/flint", "homeassistant", "test/flint/availability", "test/flint/state")
-	if len(msgs) != 4 {
-		t.Fatalf("expected 4 discovery entities, got %d", len(msgs))
+	if len(msgs) != 6 {
+		t.Fatalf("expected 6 discovery entities, got %d", len(msgs))
 	}
-	wantObjects := []string{"stream_state", "viewers", "frames", "bytes"}
+	wantObjects := []string{"stream_state", "viewers", "frames", "bytes", "source_fps", "source_bps"}
 	seenUnique := map[string]bool{}
 	for i, msg := range msgs {
 		wantTopic := "homeassistant/sensor/test-install/" + wantObjects[i] + "/config"
@@ -458,12 +458,12 @@ func TestMQTTTelemetryIsBoundedAndClamped(t *testing.T) {
 	if err := json.Unmarshal(payload, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"state", "viewers", "frames", "bytes", "age_ms"} {
+	for _, key := range []string{"state", "viewers", "frames", "bytes", "age_ms", "source_fps", "source_bps"} {
 		if _, ok := decoded[key]; !ok {
 			t.Fatalf("telemetry missing %q: %s", key, payload)
 		}
 	}
-	if len(decoded) != 5 {
+	if len(decoded) != 7 {
 		t.Fatalf("telemetry has unexpected fields: %s", payload)
 	}
 

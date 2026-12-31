@@ -183,7 +183,7 @@ func serve() error {
 			defer stop()
 		}
 	}
-	if stop, err := a.startMQTT(base + "/config/mqtt.json"); err != nil {
+	if stop, err := a.initMQTTSettings(base+"/config/mqtt.json", base+"/config/userdata/mqtt.json"); err != nil {
 		log.Print("RouterKVM MQTT disabled: check app configuration")
 	} else {
 		defer stop()
