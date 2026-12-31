@@ -17,6 +17,7 @@ init=/etc/init.d/routerkvm; base=/opt/routerkvm; cfg=$base/config
 [ -d "$stage" ] && [ ! -L "$stage" ] && [ "$(stat -c '%u:%a' "$stage")" = 0:700 ] || die 'not a private staging directory'
 for f in old.apk new.apk keys/jetkvm-local.rsa.pub; do [ -f "$stage/$f" ] && [ ! -L "$stage/$f" ] || die 'missing staged material'; done
 cd "$stage"
+[ ! -e accepted ] && [ ! -L accepted ] || die 'unexpected preexisting health acknowledgement'
 hash() { sha256sum "$1" | cut -d' ' -f1; }
 [ "$(hash keys/jetkvm-local.rsa.pub)" = 736fa45ee017295125ec858cbda59e5110c60c8f37384e5353cac818517a4340 ] || die 'unexpected signing key'
 [ "$(hash old.apk)" = "$oldapk" ] && [ "$(hash new.apk)" = "$newapk" ] || die 'unexpected package'

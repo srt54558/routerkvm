@@ -1,3 +1,5 @@
+**Expansion build:** use [Home Assistant and MQTT settings](HOME-INTEGRATIONS.md) for the UI, optional per-target entities, commands, and safety rules. Below is the original telemetry-only configuration retained for compatibility; it describes the earlier profile.
+
 # RouterKVM and Home Assistant
 
 MQTT is off by default. To enable it, create /opt/routerkvm/config/mqtt.json as root, set ownership to 0:64183 and mode 0640, then restart only /etc/init.d/routerkvm. Remove the file and restart the app to disable. The service publishes capture statistics and optional Home Assistant sensor discovery. It never subscribes to commands or publishes frames.

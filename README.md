@@ -4,12 +4,14 @@ RouterKVM brings the [JetKVM](https://github.com/jetkvm/kvm) console to OpenWrt 
 
 The router forwards original MJPEG frames without transcoding. The browser decodes video and runs OCR. You can also save screenshots, change capture modes, send Wake-on-LAN packets and enable read-only API, MCP, VNC or Home Assistant access.
 
-**Currently view-only.** Keyboard, mouse and virtual boot media need additional hardware.
+**Hardware capabilities are explicit.** A paired CH340/CH9329 USB-to-HID bridge can supply manual keyboard/mouse control (fixture-tested; validate the real bridge before relying on BIOS access). It cannot emulate a boot drive. Without a bridge, the browser remains a viewer. VNC is a separate, optional view-only desktop-client protocol; the web console does not use it.
+
+The expansion build adds authenticated original-frame WebSockets and browser Canvas decoding, an opt-in HDMI audio path for compatible UGREEN USB audio descriptors, target and monitor profiles, scoped agent access, optional local TOTP, and Home Assistant configuration. No target, broker, virtual interface, power outlet or boot service is enrolled automatically. See [checklist and qualification limits](checklist.md), [target profiles](ports/openwrt/MULTI_TARGET.md), [HID](ports/openwrt/HID.md), [media](ports/openwrt/MEDIA.md), [access scopes](ports/openwrt/API-SCOPES.md), and [Home Assistant](ports/openwrt/HOME-INTEGRATIONS.md).
 
 ## Compatibility
 
 - **Tested router** — GL.iNet Flint 4 (GL-BE14000), OpenWrt with APK, `aarch64_cortex-a53`.
-- **Supported capture card** — UGREEN 25854 (`1de1:f105`).
+- **Hardware-tested capture** — UGREEN 25854 (`1de1:f105`) for video. Other explicitly paired UVC 1.0 alternate-zero bulk MJPEG devices must pass descriptor checks; generic support is fixture-qualified, not a blanket claim for HDMI sticks.
 - Other routers need a matching [release package](https://github.com/srt54558/routerkvm/releases/latest), USB host support, procd and a private IPv4 address on `br-lan`. Other models are unverified. Firmware using opkg is unsupported.
 
 ## Install
