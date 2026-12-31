@@ -1,3 +1,4 @@
+import {useRouterKVMTransport} from "./transport";
 import {currentTarget} from "./target-selection";
 import {useEffect,useState} from "react";
 type Binding={controller?:string;path:string;interface:string;vidpid:string;serial?:string};
@@ -20,6 +21,7 @@ function Fleet({registry}:{registry:Registry}){
  return <div><label><input type="checkbox" checked={enabled} onChange={e=>on(e.target.checked)}/> View-only fleet previews (first four monitors, up to 1 fps)</label>{enabled&&<div className="grid gap-2 sm:grid-cols-2">{Object.entries(images).map(([id,u])=><a key={id} href={"/?"+new URLSearchParams({slot:id.split("/")[0],monitor:id.split("/")[1]})}>{u?<img alt={id} src={u}/>:<span>No fresh frame</span>}<small>{id}</small></a>)}</div>}</div>
 }
 export default function TargetSettings(){
+ const [plan,showPlan]=useState<{slot:string;mac:string;hostname:string}[]|null>(null);
  const [reg,setReg]=useState<Registry|null>(null),[inv,setInv]=useState<Candidate[]>([]),[busy,setBusy]=useState(false),[msg,note]=useState(""),[focus,select]=useState("default");
  async function load(){try{const [rs,di]=await Promise.all(["/routerkvm/targets","/routerkvm/usb-inventory"].map(p=>fetch(p,{cache:"no-store"})));if(!rs.ok||!di.ok)throw Error("Target list unavailable");setReg(await rs.json());setInv(await di.json());note("")}catch(e){note(String(e))}}
  useEffect(()=>{void load()},[]);if(!reg)return <p>{msg||"Loading targets…"}</p>;
@@ -28,7 +30,8 @@ export default function TargetSettings(){
  async function save(){setBusy(true);try{const r=await fetch("/routerkvm/targets",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(reg)});if(!r.ok)throw Error((await r.json()).error??"Could not save");setReg(await r.json());note("Targets saved")}catch(e){note(String(e))}finally{setBusy(false)}}
  function add(temp:boolean,template?:Target){const id=(temp?"temp-":"host-")+crypto.randomUUID().slice(0,8);setReg(r=>r?{...r,profiles:[...r.profiles,{id,name:template?"Guest on "+template.name:temp?"Temporary target":"New target",temporary:temp,replaces:template?.id,monitors:template?.monitors.map(x=>({...x}))??[],hid:template?.hid}]}:r);select(id)}
  return <details className="rounded border border-line p-3 text-sm"><summary className="cursor-pointer font-semibold">Targets and monitors</summary>
- <p className="my-2">Pair by physical USB port, not by device number. Pause open views before saving. Temporary profiles disappear on application restart.</p>
+ <p className="my-2">Pair by physical USB port, not by device number. Pause open views before changing USB pairing. Temporary profiles disappear on application restart.</p>
+ <button type="button" className={cls} onClick={()=>{useRouterKVMTransport.getState().setPaused(true);note("This tab is paused. Close other active previews before re-pairing.")}}>Pause this tab for pairing</button>
  <div className="flex flex-wrap gap-2"><select aria-label="Target" value={p.id} className={cls} onChange={e=>select(e.target.value)}>{reg.profiles.map(x=><option value={x.id} key={x.id}>{x.name} ({x.id})</option>)}</select><button type="button" className={cls} onClick={()=>add(false)}>Add target</button><button type="button" className={cls} onClick={()=>add(true)}>Temporary target</button></div>
  <div className="my-3 grid gap-2">{!p.temporary&&!reg.profiles.some(t=>t.replaces===p.id)&&<button type="button" className={cls} onClick={()=>add(true,p)}>Use these ports temporarily for another computer</button>}{reg.profiles.some(t=>t.replaces===p.id)&&<p>This profile is parked; remove its temporary replacement to resume it.</p>}{p.replaces&&<p>Temporary replacement for {p.replaces}. Removing it restores the saved pairing. Power actions use the temporary profile, not the parked host.</p>}<label>Name <input className={cls} value={p.name} onChange={e=>edit({...p,name:e.target.value})}/></label>
  <label>Wake-on-LAN MAC <input className={cls} placeholder="Optional" value={p.wakeMac??""} onChange={e=>edit({...p,wakeMac:e.target.value})}/></label>
@@ -37,6 +40,7 @@ export default function TargetSettings(){
  <label>Add monitor <Pair kind="capture" inventory={inv} set={capture=>{if(capture)edit({...p,monitors:[...p.monitors,{id:p.monitors.some(x=>x.id==="primary")?"screen-"+crypto.randomUUID().slice(0,8):"primary",name:"Monitor "+(p.monitors.length+1),capture}]})}}/></label>
  </div><div className="flex gap-2"><button type="button" disabled={busy} className={cls} onClick={()=>void save()}>Save profiles</button><button type="button" className={cls} onClick={()=>void load()}>Reload / discard edits</button>
  {p.id!=="default"&&<button type="button" className={cls} onClick={()=>{setReg({...reg,profiles:reg.profiles.filter(x=>x.id!==p.id)});select("default")}}>Remove target</button>}</div><p role="status">{msg}</p>
+ <details className="my-3" onToggle={e=>{if(e.currentTarget.open)void fetch("/routerkvm/target-address-plan",{cache:"no-store"}).then(async r=>{if(r.ok)showPlan((await r.json()).endpoints)}).catch(()=>{})}}><summary>Dedicated LAN addresses (preview only)</summary><p>Proposed local device identities for saved targets. No interface or DHCP lease is created, and no router settings change.</p>{plan?.map(e=><div key={e.slot}>{e.slot}: {e.hostname} · {e.mac}</div>)}</details>
  <Fleet registry={reg}/></details>
 }
 

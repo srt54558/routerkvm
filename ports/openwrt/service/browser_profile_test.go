@@ -27,7 +27,8 @@ import (
 func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
 	mediaGate := os.Getenv("ROUTERKVM_MEDIA_BROWSER_GATE") == "1"
 	toolsGate := os.Getenv("ROUTERKVM_TOOLS_BROWSER_GATE") == "1"
-	if os.Getenv("ROUTERKVM_BROWSER_GATE") != "1" && !toolsGate && !mediaGate {
+	targetsGate := os.Getenv("ROUTERKVM_TARGETS_GATE") == "1"
+	if os.Getenv("ROUTERKVM_BROWSER_GATE") != "1" && !toolsGate && !targetsGate && !mediaGate {
 		t.Skip("opt in: requires built device UI and local test browser")
 	}
 	wd, e := os.Getwd()
@@ -163,6 +164,9 @@ func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
 	}
 	if toolsGate {
 		script = "verify-tools.cjs"
+	}
+	if targetsGate {
+		script = "verify-targets.cjs"
 	}
 	cmd := exec.CommandContext(ctx, "node", filepath.Join(repo, "ports/openwrt", script))
 	cmd.Env = append(os.Environ(), "ROUTERKVM_TEST_URL="+srv.URL, "ROUTERKVM_TEST_CERT="+cert, "CANDIDATE_UI=0")

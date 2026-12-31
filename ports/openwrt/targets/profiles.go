@@ -175,6 +175,16 @@ func Open(file string) (*Store, error) {
 	if file == "" {
 		return s, nil
 	}
+	initial, e := os.Lstat(file)
+	if os.IsNotExist(e) {
+		return s, nil
+	}
+	if e != nil {
+		return nil, e
+	}
+	if !initial.Mode().IsRegular() || initial.Mode().Perm()&0077 != 0 {
+		return nil, errors.New("expected private regular target file")
+	}
 	f, e := os.Open(file)
 	if os.IsNotExist(e) {
 		return s, nil
@@ -184,7 +194,7 @@ func Open(file string) (*Store, error) {
 	}
 	defer f.Close()
 	st, e := f.Stat()
-	if e != nil || !st.Mode().IsRegular() || st.Size() > 131072 {
+	if e != nil || !st.Mode().IsRegular() || !os.SameFile(initial, st) || st.Size() > 131072 {
 		return nil, errors.New("invalid target state file")
 	}
 	d := json.NewDecoder(io.LimitReader(f, 131073))
@@ -256,6 +266,10 @@ func (s *Store) Replace(expected uint64, profiles []Profile) error {
 		if e = os.Rename(f.Name(), s.file); e != nil {
 			return e
 		}
+		if dir, x := os.Open(filepath.Dir(s.file)); x == nil {
+			_ = dir.Sync()
+			_ = dir.Close()
+		}
 	}
 	s.state = next
 	return nil
@@ -268,4 +282,35 @@ func VirtualMAC(instance, slot string) (string, error) {
 	}
 	h := sha256.Sum256([]byte("routerkvm:slot:v1\x00" + instance + "\x00" + slot))
 	return fmt.Sprintf("02:%02x:%02x:%02x:%02x:%02x", h[0], h[1], h[2], h[3], h[4]), nil
+}
+
+// EndpointPreview is read-only planning data, not proof of a lease or permission
+// to modify router networking. Only a DHCP server may confirm an assigned IP.
+type EndpointPreview struct {
+	Slot       string `json:"slot"`
+	MAC        string `json:"mac"`
+	Hostname   string `json:"hostname"`
+	BridgePeer string `json:"bridgePeer"`
+	Lease      string `json:"lease"`
+}
+
+func Plan(instance string, s State) ([]EndpointPreview, error) {
+	out := []EndpointPreview{}
+	seen := map[string]bool{}
+	for _, p := range s.Profiles {
+		if p.Temporary || s.Suspended(p.ID) {
+			continue
+		}
+		mac, e := VirtualMAC(instance, p.ID)
+		if e != nil {
+			return nil, e
+		}
+		veth := "rk" + strings.ReplaceAll(mac[3:], ":", "")
+		if seen[mac] {
+			return nil, errors.New("proposed address collision")
+		}
+		seen[mac] = true
+		out = append(out, EndpointPreview{p.ID, mac, p.ID + "-kvm", veth, "not requested"})
+	}
+	return out, nil
 }

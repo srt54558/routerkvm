@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	kvm "github.com/jetkvm/kvm"
 	"github.com/jetkvm/kvm/ports/openwrt/targets"
 )
 
@@ -172,11 +173,24 @@ func (a *app) replaceTargets(rev uint64, ps []targets.Profile) error {
 	return nil
 }
 func (a *app) targetHTTP(w http.ResponseWriter, r *http.Request) bool {
-	if r.URL.Path != "/routerkvm/targets" && r.URL.Path != "/routerkvm/usb-inventory" {
+	if r.URL.Path != "/routerkvm/targets" && r.URL.Path != "/routerkvm/usb-inventory" && r.URL.Path != "/routerkvm/target-address-plan" {
 		return false
 	}
 	if !a.authorized(r) {
 		http.Error(w, "Unauthorized", 401)
+		return true
+	}
+	if r.URL.Path == "/routerkvm/target-address-plan" {
+		if r.Method != "GET" {
+			http.Error(w, "GET required", 405)
+			return true
+		}
+		plan, e := targets.Plan(kvm.GetDeviceID(), a.targets.Snapshot())
+		if e != nil {
+			http.Error(w, "Plan unavailable", 409)
+		} else {
+			j(w, 200, map[string]any{"applied": false, "endpoints": plan})
+		}
 		return true
 	}
 	if r.URL.Path == "/routerkvm/usb-inventory" {
@@ -277,10 +291,17 @@ func resolveUSB(root string, b targets.Binding) (captureDevice, error) {
 	if !b.Valid() || b.VIDPID != driver.ID() {
 		return captureDevice{}, errors.New("invalid or unqualified capture binding")
 	}
+	path := ""
 	for _, cand := range usbInventory(root) {
 		if cand.Kind == "capture" && b.Matches(cand.Binding) {
-			return findDevice(root, cand.Path)
+			if path != "" {
+				return captureDevice{}, errors.New("ambiguous physical capture")
+			}
+			path = cand.Path
 		}
+	}
+	if path != "" {
+		return findDevice(root, path)
 	}
 	return captureDevice{}, errors.New("paired capture absent or identity changed")
 }

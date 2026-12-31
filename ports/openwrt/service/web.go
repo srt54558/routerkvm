@@ -71,7 +71,11 @@ func newApp(h *hub, dir, host, cidr string, opts kvm.OpenWrtOptions) (*app, erro
 	}
 	csp += "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' wss://" + host + "; worker-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
 	a := &app{apiLog: diag, h: h, dir: dir, host: host, csp: csp, lan: p, core: core, leases: map[string]*lease{}}
-	if e := a.initTargets(filepath.Dir(opts.ConfigPath)); e != nil {
+	stateDir := ""
+	if opts.ConfigPath != "" {
+		stateDir = filepath.Dir(opts.ConfigPath)
+	}
+	if e := a.initTargets(stateDir); e != nil {
 		return nil, e
 	}
 	a.haHub = a.hubFor

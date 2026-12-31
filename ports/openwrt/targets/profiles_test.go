@@ -126,3 +126,12 @@ func TestTemporaryOverrideDoesNotLeakInputOrWoL(t *testing.T) {
 		t.Fatal("temporary profile resurrected")
 	}
 }
+func TestNetworkPlanMakesNoLeaseOrTemporaryIdentity(t *testing.T) {
+	s, _ := Open("")
+	r := s.Snapshot()
+	r.Profiles = append(r.Profiles, Profile{ID: "lab", Name: "Lab"}, Profile{ID: "temp", Name: "Temp", Temporary: true})
+	p, e := Plan("installation", r)
+	if e != nil || len(p) != 2 || p[0].MAC == p[1].MAC || p[1].Lease != "not requested" || len(p[1].BridgePeer) > 15 || p[1].Hostname != "lab-kvm" {
+		t.Fatal(p, e)
+	}
+}
