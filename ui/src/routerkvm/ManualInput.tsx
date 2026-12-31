@@ -9,7 +9,7 @@ import {
   PointerReportMessage,
   WheelReportMessage,
 } from "@hooks/hidRpc";
-import { useVideoStore } from "@hooks/stores";
+import { useUiStore, useVideoStore } from "@hooks/stores";
 
 import { cancelInputSequence } from "./hid-sequences";
 import InputReview from "./InputReview";
@@ -29,6 +29,14 @@ export default function ManualInput() {
     document.addEventListener("fullscreenchange", refresh);
     return () => document.removeEventListener("fullscreenchange", refresh);
   }, []);
+  // Local menus and dialogs must never be click-through targets for the USB bridge.
+  const localControlsOpen = useUiStore(s => s.disableVideoFocusTrap);
+  useEffect(() => {
+    if (localControlsOpen && state === "control") {
+      manualReport(new Uint8Array([2, 0]));
+      manualReport(new Uint8Array([6, 0, 0, 0]));
+    }
+  }, [localControlsOpen, state]);
   const live = useRouterKVMTransport(s => !s.paused && s.localFrame && s.status === "streaming");
   useEffect(() => {
     if (!live) stopHID();
@@ -164,13 +172,13 @@ export default function ManualInput() {
       {state !== "control" && currentTarget().monitor === "primary" && (
         <InputReview slot={targetSlot()} />
       )}
-      {state === "control" && (
+      {state === "control" && !localControlsOpen && (
         <div
           ref={area}
           tabIndex={0}
           role="application"
           aria-label="Manual KVM keyboard and pointer; Shift Escape releases control"
-          className="absolute inset-0 z-30 touch-none outline-none"
+          className="absolute inset-0 z-[1] touch-none outline-none"
           onContextMenu={e => e.preventDefault()}
           onKeyDown={e => k(e, true)}
           onKeyUp={e => k(e, false)}
