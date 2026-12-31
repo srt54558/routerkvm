@@ -29,11 +29,13 @@ static u32 number(const char *s,u32 max){
  while(*s){if(*s<'0'||*s>'9'||x>(max-(u32)(*s-'0'))/10)return 0;x=x*10+(*s++-'0');}
  return x;
 }
+#include "pcm.h"
 static int run(char **argv){
  // The privileged broker opens only the allowlisted usbfs node, then runs this
  // helper as a separate, unprivileged user with just that device on fd 3.
  fd=3;
  if(call(63,fd,(long)buf,18,0)!=18 || buf[8]!=0xe1 || buf[9]!=0x1d || buf[10]!=5 || buf[11]!=0xf1)return 2;
+ if(argv[1] && !argv[2] && argv[1][0]=='p'&&argv[1][1]=='c'&&argv[1][2]=='m'&&argv[1][3]=='4'&&argv[1][4]=='8'&&!argv[1][5])return pcm48();
  if(!argv[1]||!argv[2]||!argv[3]||argv[4])return 9;
  u32 fmt=number(argv[1],255),idx=number(argv[2],255),t=number(argv[3],10000000);
  if(!fmt||!idx||t<166666)return 9;

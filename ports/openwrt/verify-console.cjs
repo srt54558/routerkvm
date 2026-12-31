@@ -19,7 +19,7 @@ const pwd=offline?"local-fixture-password":fs.readFileSync(process.env.ROUTERKVM
  const ctx=await b.newContext({viewport:mobile?{width:390,height:844}:{width:1536,height:864},ignoreHTTPSErrors:!!pem&&wk,isMobile:mobile,hasTouch:mobile}),p=await ctx.newPage();p.setDefaultTimeout(16000);
  console.log("Test browser connected to "+(offline?"offline fixture":"real router"));
  const errors=[],unexpected=[],originSet=new Set(), calls=new Set();
- p.on("pageerror",e=>{errors.push(e.message);console.error("Page error:",e.message)});p.on("websocket",ws=>unexpected.push("unexpected WebSocket to "+new URL(ws.url()).pathname));
+ p.on("pageerror",e=>{errors.push(e.message);console.error("Page error:",e.message)});p.on("websocket",ws=>{const u=new URL(ws.url());if(u.host!==origin.host||u.protocol!=="wss:"||u.pathname!=="/flint/video.ws")unexpected.push("unexpected WebSocket "+u.pathname)});
  await ctx.route("**/*",async route=>{const u=new URL(route.request().url());if(u.origin!==addr){unexpected.push("unexpected origin "+u.origin);return route.abort()};originSet.add(u.origin);
  if(offline && u.pathname==="/routerkvm/updates"){
    if (route.request().postDataJSON().action!=="check") throw Error("Unexpected upgrade");
@@ -31,8 +31,8 @@ const pwd=offline?"local-fixture-password":fs.readFileSync(process.env.ROUTERKVM
  return route.continue();});
  await p.goto(addr+"/",{waitUntil:"domcontentloaded"});await p.locator("input[name=password]").fill(pwd);console.log("login form ready");await p.getByRole("button",{name:/^log in$/i}).click();
  const img=p.locator('[data-testid="flint-hdmi"]');await img.waitFor({state:"attached"});console.log("media element attached");
- await p.waitForFunction(()=>{const e=document.querySelector('[data-testid="flint-hdmi"]');return e&&e.naturalWidth>0},{},{timeout:25000});
- const dims=await img.evaluate(el=>[el.naturalWidth,el.naturalHeight]);console.log("Authenticated upstream device route:",wk?"WebKit":"Chrome",mobile?"phone viewport":"desktop",dims);
+ await p.waitForFunction(()=>{const e=document.querySelector('[data-testid="flint-hdmi"]');return e?.tagName==="CANVAS"&&e.dataset.painted==="true"},{},{timeout:25000});
+ const dims=await img.evaluate(el=>[el.width,el.height]);console.log("Authenticated upstream device route:",wk?"WebKit":"Chrome",mobile?"phone viewport":"desktop",dims);
  const buttons=()=>p.getByRole("button").evaluateAll(es=>es.filter(e=>e.getBoundingClientRect().width>0&& !e.closest('[inert]')).map(e=>[e.getAttribute("aria-label")||e.innerText,e.disabled]));
  console.log("Upstream toolbar+status actions",await buttons());
  const boxes=await p.getByRole("button").evaluateAll(es=>es.filter(e=>e.getBoundingClientRect().width>0&&!e.closest('[inert]')).map(e=>{const r=e.getBoundingClientRect();return [e.getAttribute("aria-label")||e.innerText, Math.round(r.x),Math.round(r.y),Math.round(r.width),Math.round(r.height)]}));console.log("Upstream layout coordinates",JSON.stringify(boxes)); const settings=p.getByRole("button",{name:"Settings",exact:true});if(!await settings.isEnabled())throw Error("Settings inaccessible");
@@ -41,7 +41,7 @@ const pwd=offline?"local-fixture-password":fs.readFileSync(process.env.ROUTERKVM
  await pause.click();await img.waitFor({state:"detached"});
  await p.getByRole("button",{name:"Resume video",exact:true}).click();
  await img.waitFor({state:"attached"});
- await p.getByRole("button",{name:"Connection",exact:true}).click();await p.getByText("Connection stats",{exact:true}).first().waitFor();await p.getByText("Direct HTTPS · LAN",{exact:true}).waitFor();console.log("Upstream connection sidebar/sheet reflects actual capture transport");
+ await p.getByRole("button",{name:"Connection",exact:true}).click();await p.getByText("Connection stats",{exact:true}).first().waitFor();await p.getByText("WSS / Canvas · LAN",{exact:true}).waitFor();console.log("Upstream connection sidebar/sheet reflects actual capture transport");
  const closeStats=p.getByRole("button",{name:/^close/i}).last();if(await closeStats.isVisible())await closeStats.click();else await p.getByRole("button",{name:"Connection",exact:true}).click();
  await settings.click();if(mobile){await p.getByRole("link",{name:/RouterKVM/}).first().click();}
  await p.getByText("OpenWrt native build",{exact:false}).first().waitFor();

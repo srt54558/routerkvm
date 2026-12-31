@@ -111,7 +111,7 @@ async function performOcr(canvas: HTMLCanvasElement): Promise<string> {
     .trim();
 }
 
-function captureRegion(videoEl: HTMLVideoElement | HTMLImageElement, rect: Rect): HTMLCanvasElement {
+function captureRegion(videoEl: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement, rect: Rect): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = rect.width;
   canvas.height = rect.height;
@@ -126,7 +126,7 @@ function captureRegion(videoEl: HTMLVideoElement | HTMLImageElement, rect: Rect)
  * object-contain letterboxing/pillarboxing.
  */
 function getVideoDisplayRect(
-  videoElement: HTMLVideoElement | HTMLImageElement,
+  videoElement: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement,
   videoWidth: number,
   videoHeight: number,
 ) {

@@ -228,6 +228,9 @@ func broker() error {
 	if e = os.Chmod(socket, 0660); e != nil {
 		return e
 	}
+	if err := startAudioBroker(); err != nil {
+		return err
+	}
 	if err := listenUpdates(); err != nil {
 		return err
 	}

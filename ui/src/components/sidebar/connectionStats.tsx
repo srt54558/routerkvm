@@ -135,7 +135,7 @@ export default function ConnectionStatsSidebar() {
   const ms = m.connection_stats_unit_milliseconds();
 
   const copyReport = async () => {
-    if (await copy(routerKVMProfile ? JSON.stringify({transport:"direct HTTPS MJPEG", video:width+"x"+height, capture_fps:flint.fps, capture_kbps:flint.kbps, viewers:flint.viewers, source_frame_age_ms:flint.frameAge},null,2) : reportText(points, last, verdict))) {
+    if (await copy(routerKVMProfile ? JSON.stringify({transport:flint.transport, displayed_fps:flint.displayFPS, delivered_kbps:flint.displayKbps, video:width+"x"+height, capture_fps:flint.fps, capture_kbps:flint.kbps, viewers:flint.viewers, source_frame_age_ms:flint.frameAge},null,2) : reportText(points, last, verdict))) {
       notifications.success(m.connection_stats_copy_report_success());
     } else {
       notifications.error(m.connection_stats_copy_report_error());
@@ -161,8 +161,9 @@ export default function ConnectionStatsSidebar() {
         {routerKVMProfile ? <div className="space-y-4">
           <Heading title={m.connection_stats_video()} description="Native capture statistics. WebRTC packet, loss and decoder metrics do not apply to this direct HTTPS stream."/>
           <SettingsSection className="*:py-2.5 md:*:py-2.5">
-            <Row label={m.connection_stats_path()} value="Direct HTTPS · LAN"/>
+            <Row label={m.connection_stats_path()} value={(flint.transport||"Direct HTTPS")+" · LAN"}/>
             <Row label={m.connection_stats_video_format()} value={width&&height?"MJPEG "+width+"×"+height:"MJPEG"}/>
+            <Row label="Displayed frames per second" value={flint.displayFPS==null?"–":flint.displayFPS.toFixed(1)}/>
             <Row label="Captured frames per second" value={flint.fps===null?"–":flint.fps.toFixed(1)}/>
             <Row label="Capture bitrate" value={flint.kbps===null?"–":Math.round(flint.kbps)+" kb/s"}/>
             <Row label="Viewers" value={String(flint.viewers)}/>

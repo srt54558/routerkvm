@@ -59,7 +59,7 @@ func newApp(h *hub, dir, host, cidr string, opts kvm.OpenWrtOptions) (*app, erro
 		sh := sha256.Sum256(v[1])
 		csp += " 'sha256-" + base64.StdEncoding.EncodeToString(sh[:]) + "'"
 	}
-	csp += "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
+	csp += "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' wss://" + host + "; worker-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
 	a := &app{apiLog: diag, h: h, dir: dir, host: host, csp: csp, lan: p, core: core, leases: map[string]*lease{}}
 	a.initReadAPI()
 	return a, nil
@@ -107,6 +107,14 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := r.URL.Path
+	if p == "/flint/audio.ws" {
+		a.audioWS(w, r)
+		return
+	}
+	if p == "/flint/video.ws" {
+		a.videoWS(w, r)
+		return
+	}
 	if p == "/routerkvm/updates" {
 		a.updates(w, r)
 		return

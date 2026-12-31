@@ -21,7 +21,7 @@ const pw=require('../../ui/node_modules/playwright');
  await page.goto(base.href,{waitUntil:'domcontentloaded'});await page.locator('input[name=password]').fill('local-fixture-password');
  await page.getByRole('button',{name:/^log in$/i}).click();
  const img=page.getByTestId('flint-hdmi'),copy=page.getByRole('button',{name:'Copy text',exact:true});
- await img.waitFor({state:'attached'});await page.waitForFunction(()=>document.querySelector('[data-testid=flint-hdmi]')?.naturalWidth===960);
+ await img.waitFor({state:'attached'});await page.waitForFunction(()=>document.querySelector('[data-testid=flint-hdmi]')?.width===960);
  // viewport changes exercise object-contain/pillarbox and letterbox with CSS-native mapping.
  const download=page.waitForEvent("download");
  await page.getByRole("button",{name:"Screenshot",exact:true}).click();
