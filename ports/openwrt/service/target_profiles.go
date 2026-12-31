@@ -74,6 +74,32 @@ func (a *app) applyDefault(s targets.State) {
 	} else {
 		a.h.modes = availableCaptureModes
 	}
+	a.h.selectSourceDefault()
+}
+
+// A second explicitly paired class adapter may not advertise the Flint's
+// original 1080p15 preference. Pick a low-bandwidth supported default before
+// loading its own saved preference. Never touch a live stream.
+func (h *hub) selectSourceDefault() {
+	h.recoveryMode = defaultMode
+	if h.binding.Path == "" || h.binding.VIDPID == driver.ID() {
+		return
+	}
+	table, e := h.modes()
+	if e != nil || len(table) == 0 {
+		return
+	}
+	best := table[0].CaptureMode
+	for _, d := range table {
+		m := d.CaptureMode
+		if m.Width*m.Height*m.FPS < best.Width*best.Height*best.FPS {
+			best = m
+		}
+	}
+	h.recoveryMode = best
+	if _, ok := lookupMode(table, h.wanted); !ok {
+		h.wanted = best
+	}
 }
 func (a *app) hubFor(slot, monitor string) (*hub, error) {
 	if slot == "" || monitor == "" {
@@ -115,6 +141,7 @@ func (a *app) hubFor(slot, monitor string) (*hub, error) {
 		}
 		return d.modes()
 	}
+	h.selectSourceDefault()
 	if rt.stateDir != "" {
 		if e := h.loadModePreference(filepath.Join(rt.stateDir, "capture-"+slot+"_"+monitor+".json")); e != nil {
 			return nil, e
@@ -275,6 +302,12 @@ func usbInventory(root string) []usbCandidate {
 		switch {
 		case class == "0e" && sub == "02" && b.VIDPID == driver.ID() && strings.HasSuffix(b.Interface, fmt.Sprintf(".%d", driver.Interface)):
 			kind = "capture"
+		case class == "0e" && sub == "02" && b.VIDPID != driver.ID():
+			if d, e := findDeviceID(root, pair[0], b.VIDPID); e == nil {
+				if prof, m, e := d.profileModes(); e == nil && len(m) > 0 && prof.ID() == b.VIDPID && b.Interface == fmt.Sprintf("%d.%d", d.config, prof.Interface) {
+					kind = "capture"
+				}
+			}
 		case b.VIDPID == "1a86:7523" || b.VIDPID == "1a86:5523":
 			kind = "serial-candidate"
 		}
@@ -288,7 +321,7 @@ func findCaptureBinding(b targets.Binding) (captureDevice, error) {
 	return resolveUSB("/sys/bus/usb/devices", b)
 }
 func resolveUSB(root string, b targets.Binding) (captureDevice, error) {
-	if !b.Valid() || b.VIDPID != driver.ID() {
+	if !b.Valid() {
 		return captureDevice{}, errors.New("invalid or unqualified capture binding")
 	}
 	path := ""
@@ -301,7 +334,7 @@ func resolveUSB(root string, b targets.Binding) (captureDevice, error) {
 		}
 	}
 	if path != "" {
-		return findDevice(root, path)
+		return findDeviceID(root, path, b.VIDPID)
 	}
 	return captureDevice{}, errors.New("paired capture absent or identity changed")
 }

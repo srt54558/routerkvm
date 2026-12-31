@@ -42,6 +42,9 @@ type captureDevice struct {
 // MJPEG bulk-IN function understood by the helper. No USB control request is
 // sent by inventory. Other codecs, altsettings and endpoints are not implied.
 func parseUVCDescriptors(b []byte, config int) ([]descriptorMode, error) {
+	return parseModeTable(b, config, driver)
+}
+func parseModeTable(b []byte, config int, driver hardware.Capture) ([]descriptorMode, error) {
 	if len(b) < 18 || len(b) > 65535 || b[0] != 18 || b[1] != 1 || binary.LittleEndian.Uint16(b[8:]) != driver.Vendor || binary.LittleEndian.Uint16(b[10:]) != driver.Product {
 		return nil, errors.New("unsupported USB device")
 	}
@@ -149,10 +152,13 @@ func findCaptureDevice() (captureDevice, error) {
 	return findDevice("/sys/bus/usb/devices", "")
 }
 func findDevice(root, port string) (captureDevice, error) {
+	return findDeviceID(root, port, driver.ID())
+}
+func findDeviceID(root, port, id string) (captureDevice, error) {
 	var selected captureDevice
 	n := 0
 	dirs, _ := filepath.Glob(filepath.Join(root, "*"))
-	vid, pid, _ := strings.Cut(driver.ID(), ":")
+	vid, pid, _ := strings.Cut(id, ":")
 	val := func(dir, key string) string {
 		b, _ := os.ReadFile(filepath.Join(dir, key))
 		return strings.TrimSpace(string(b))
@@ -184,17 +190,29 @@ func findDevice(root, port string) (captureDevice, error) {
 	}
 	return captureDevice{}, errors.New("capture absent or ambiguous; pair a USB port")
 }
-func (d captureDevice) modes() ([]descriptorMode, error) {
+func (d captureDevice) modes() ([]descriptorMode, error) { _, m, e := d.profileModes(); return m, e }
+func (d captureDevice) profileModes() (hardware.Capture, []descriptorMode, error) {
 	f, e := os.Open(filepath.Join(d.sysfs, "descriptors"))
 	if e != nil {
-		return nil, e
+		return hardware.Capture{}, nil, e
 	}
 	defer f.Close()
 	b, e := io.ReadAll(io.LimitReader(f, 65536))
 	if e != nil {
-		return nil, e
+		return hardware.Capture{}, nil, e
 	}
-	return parseUVCDescriptors(b, d.config)
+	p := driver
+	if len(b) < 18 {
+		return hardware.Capture{}, nil, errors.New("truncated device descriptor")
+	}
+	if binary.LittleEndian.Uint16(b[8:]) != p.Vendor || binary.LittleEndian.Uint16(b[10:]) != p.Product {
+		p, e = hardware.ClassBulk(b, d.config)
+		if e != nil {
+			return hardware.Capture{}, nil, e
+		}
+	}
+	m, e := parseModeTable(b, d.config, p)
+	return p, m, e
 }
 func availableCaptureModes() ([]descriptorMode, error) {
 	d, e := findCaptureDevice()

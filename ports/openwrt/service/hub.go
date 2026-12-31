@@ -22,6 +22,7 @@ type hub struct {
 	mu                          sync.Mutex
 	changeMu                    sync.Mutex
 	wanted                      CaptureMode
+	recoveryMode                CaptureMode
 	negotiated                  *negotiatedMode
 	modePath                    string
 	modes                       func() ([]descriptorMode, error)
@@ -47,7 +48,7 @@ type stats struct {
 }
 
 func newHub(socket string) *hub {
-	return &hub{clients: map[chan []byte]bool{}, state: "idle", socket: socket, wanted: defaultMode, modes: availableCaptureModes}
+	return &hub{clients: map[chan []byte]bool{}, state: "idle", socket: socket, wanted: defaultMode, recoveryMode: defaultMode, modes: availableCaptureModes}
 }
 func (h *hub) sub() (chan []byte, func(), error) {
 	return h.subscribe(true)
@@ -126,11 +127,11 @@ func (h *hub) set(run uint64, s string) {
 				default:
 				}
 			}
-		} else if s == "mode-rejected" && h.wanted != defaultMode {
+		} else if s == "mode-rejected" && h.wanted != h.recoveryMode {
 			// A persisted or legacy preference may not be advertised by the
 			// attached card. Outside an active mode trial, recover to the known
 			// default instead of retrying an unsupported selection forever.
-			h.wanted = defaultMode
+			h.wanted = h.recoveryMode
 			h.restartLocked()
 		}
 	}

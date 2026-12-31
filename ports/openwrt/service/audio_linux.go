@@ -76,6 +76,9 @@ func captureAudio(c *net.UnixConn) {
 	if decoder.Decode(&binding) != nil || decoder.Decode(&struct{}{}) != io.EOF {
 		return
 	}
+	if binding.VIDPID != "" && binding.VIDPID != "1de1:f105" {
+		return
+	}
 	resolve := func() (captureDevice, error) {
 		if binding == (targets.Binding{}) {
 			return findCaptureDevice()

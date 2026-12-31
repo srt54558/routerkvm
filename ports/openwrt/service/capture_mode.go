@@ -194,7 +194,7 @@ func (h *hub) changeMode(ctx context.Context, want CaptureMode) error {
 	if e != nil {
 		fallback := old
 		if _, ok := lookupMode(all, fallback); !ok {
-			fallback = defaultMode
+			fallback = h.recoveryMode
 		}
 		h.wanted = fallback
 		h.restartLocked()

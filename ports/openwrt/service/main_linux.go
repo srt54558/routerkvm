@@ -287,7 +287,7 @@ func capture(c *net.UnixConn) {
 		return
 	}
 	defer freeUSB(d.sysfs)
-	all, e := d.modes()
+	profile, all, e := d.profileModes()
 	if e != nil {
 		signalErr(c, 5)
 		return
@@ -329,7 +329,20 @@ func capture(c *net.UnixConn) {
 		return
 	}
 	defer out.Close()
-	cmd := exec.CommandContext(ctx, base+"/bin/"+driver.Helper, strconv.Itoa(int(mode.format)), strconv.Itoa(int(mode.frame)), strconv.FormatUint(uint64(mode.interval), 10))
+	args := []string{strconv.Itoa(int(mode.format)), strconv.Itoa(int(mode.frame)), strconv.FormatUint(uint64(mode.interval), 10)}
+	if profile.Helper == "uvc10bulk-capture" {
+		if binding.Path == "" {
+			signalErr(c, 5)
+			return
+		}
+		again, x := findCaptureBinding(binding)
+		if x != nil || again.path != d.path || again.sysfs != d.sysfs {
+			signalErr(c, 1)
+			return
+		}
+		args = append(args, strconv.Itoa(int(profile.Vendor)), strconv.Itoa(int(profile.Product)), strconv.Itoa(int(profile.Interface)), strconv.Itoa(int(profile.Endpoint)))
+	}
+	cmd := exec.CommandContext(ctx, base+"/bin/"+profile.Helper, args...)
 	cmd.ExtraFiles = []*os.File{fd}
 	cmd.Stdout = out
 	cmd.SysProcAttr = childCred(usbID)
