@@ -1,54 +1,38 @@
-<div align="center">
-    <img alt="JetKVM logo" src="https://jetkvm.com/logo-blue.png" height="28">
+# RouterKVM
 
-### KVM
+Watch a computer’s HDMI output in your browser through a GL.iNet router. RouterKVM is a fork of [JetKVM](https://github.com/jetkvm/kvm). The router forwards the capture card’s original MJPEG frames. Your browser handles video decoding and text recognition.
 
-[Discord](https://jetkvm.com/discord) | [Website](https://jetkvm.com) | [Issues](https://github.com/jetkvm/cloud-api/issues) | [Docs](https://jetkvm.com/docs)
+**View-only for now.** You can take screenshots, copy text, change resolution and frame rate, and send Wake-on-LAN packets. Keyboard, mouse and virtual boot drives are not supported yet.
 
-[![Twitter](https://img.shields.io/twitter/url/https/twitter.com/jetkvm.svg?style=social&label=Follow%20%40JetKVM)](https://twitter.com/jetkvm)
+## Install on Flint 4
 
-[![Go Report Card](https://goreportcard.com/badge/github.com/jetkvm/kvm)](https://goreportcard.com/report/github.com/jetkvm/kvm)
+Tested with the **GL.iNet Flint 4 (GL-BE14000)** and **UGREEN 25854** HDMI capture card. This [OpenWrt APK](https://github.com/srt54558/routerkvm/releases/tag/v0.5.13-r3) requires `apk` and the `aarch64_cortex-a53` firmware architecture.
 
-</div>
+1. Connect the computer’s HDMI output to the capture card and plug the card into the router.
+2. SSH into the router as root and run this block. It verifies the signing key and uses it only for this install.
 
-JetKVM is a high-performance, open-source KVM over IP (Keyboard, Video, Mouse) solution designed for efficient remote management of computers, servers, and workstations. Whether you're dealing with boot failures, installing a new operating system, adjusting BIOS settings, or simply taking control of a machine from afar, JetKVM provides the tools to get it done effectively.
+```sh
+(
+  set -e
+  grep -q "^DISTRIB_ARCH='aarch64_cortex-a53'" /etc/openwrt_release || { echo "Unsupported router architecture"; exit 1; }
+  work=$(mktemp -d /tmp/routerkvm.XXXXXXXX)
+  trap 'rm -rf "$work"' EXIT
+  cd "$work"
+  base=https://github.com/srt54558/routerkvm/releases/download/v0.5.13-r3
+  pkg=routerkvm_0.5.13-r3_aarch64_cortex-a53.apk
+  mkdir keys
+  curl -fsSL "$base/jetkvm-local.rsa.pub" -o keys/jetkvm-local.rsa.pub
+  echo '736fa45ee017295125ec858cbda59e5110c60c8f37384e5353cac818517a4340  keys/jetkvm-local.rsa.pub' | sha256sum -c -
+  curl -fsSL "$base/$pkg" -o "$pkg"
+  apk --no-network --repositories-file /dev/null --keys-dir "$work/keys" add "$work/$pkg"
+)
+```
 
-## Features
+3. Open `https://<router-LAN-IP>:9443` on your LAN. For example, use [https://192.168.8.1:9443](https://192.168.8.1:9443) if that’s your router’s address. The certificate is self-signed.
+4. On a fresh install, read the initial password over SSH with `cat /opt/routerkvm/config/first-login.txt`. Sign in and change it.
 
-- **Ultra-low Latency** - 1080p@60FPS video with 30-60ms latency using H.264 encoding. Smooth mouse and keyboard interaction for responsive remote control.
-- **Free & Optional Remote Access** - Remote management via JetKVM Cloud using WebRTC.
-- **Built-in Tailscale** - Join a tailnet from the settings page with no extra install, including custom [Headscale](https://headscale.net/)-compatible control servers.
-- **Built-in NetBird** - Join a [NetBird](https://netbird.io/) network from the settings page with no extra install, including a NetBird server that you host.
-- **Bonjour / DNS-SD Discovery** - JetKVM devices advertise themselves as `_jetkvm._tcp` on the local network, with TXT records exposing the firmware version, device ID, and setup state.
-- **Optional WireGuard VPN** - Connect the device to your own WireGuard server using the kernel's WireGuard, and reach it over the VPN.
-- **Open-source software** - Written in Golang on Linux. Easily customizable through SSH access to the JetKVM device.
+## Uninstall
 
-## Contributing
+Run `apk del routerkvm` on the router. Your settings and credentials remain in `/opt/routerkvm/config`.
 
-We welcome contributions from the community! Whether it's improving the firmware, adding new features, or enhancing documentation, your input is valuable. We also have some rules and taboos here, so please read this page and our [Code of Conduct](/CODE_OF_CONDUCT.md) carefully.
-
-## I need help
-
-The best place to search for answers is our [Documentation](https://jetkvm.com/docs). If you can't find the answer there, check our [Discord Server](https://jetkvm.com/discord).
-
-## I want to report an issue
-
-If you've found an issue and want to report it, please check our [Issues](https://github.com/jetkvm/kvm/issues) page. Make sure the description contains information about the firmware version you're using, your platform, and a clear explanation of the steps to reproduce the issue.
-
-# Development
-
-JetKVM is written in Go & TypeScript. with some bits and pieces written in C. An intermediate level of Go & TypeScript knowledge is recommended for comfortable programming.
-
-The project contains two main parts, the backend software that runs on the KVM device and the frontend software that is served by the KVM device, and also the cloud.
-
-For comprehensive development information, including setup, testing, debugging, and contribution guidelines, see **[DEVELOPMENT.md](DEVELOPMENT.md)**.
-
-For quick device development, use the `./dev_deploy.sh` script. It will build the frontend and backend and deploy them to the local KVM device. Run `./dev_deploy.sh --help` for more information.
-
-## Backend
-
-The backend is written in Go and is responsible for the KVM device management, the cloud API and the cloud web.
-
-## Frontend
-
-The frontend is written in React and TypeScript and is served by the KVM device. It has three build targets: `device`, `development` and `production`. Development is used for development of the cloud version on your local machine, device is used for building the frontend for the KVM device and production is used for building the frontend for the cloud.
+[Build and upgrade notes](ports/flint4/README.md) · [API and VNC](ports/flint4/BACKEND.md) · [Home Assistant](ports/flint4/MQTT.md) · [GPLv2](LICENSE)
