@@ -235,13 +235,10 @@ func (a OpenWrtReadAPI) baseRPC(t *APIToken, r JSONRPCRequest) (any, *apiError) 
 	if len(r.Params) != 0 {
 		return nil, &apiError{Status: 400, Code: -32602, Message: "Unexpected method parameters"}
 	}
+	if v, ok := platformMetadataMethod(r.Method); ok {
+		return v, nil
+	}
 	switch r.Method {
-	case "getDeviceID":
-		return GetDeviceID(), nil
-	case "getLocalVersion":
-		return gin.H{"appVersion": ProfileAppVersion, "systemVersion": profile.SystemVersion, "sku": GetDeviceSKU(), "revision": ProfileRevision}, nil
-	case "getDeviceCapabilities":
-		return OpenWrtMetadata()["capabilities"], nil
 	case "getVideoState":
 		if a.VideoState != nil {
 			return a.VideoState(), nil

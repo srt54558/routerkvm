@@ -104,6 +104,22 @@ func OpenWrtMetadata() map[string]any {
 	return map[string]any{"onboarding": currentIdentity.Load().Onboarding, "name": currentIdentity.Load().Name, "sku": GetDeviceSKU(), "deviceId": GetDeviceID(), "platform": "openwrt", "revision": ProfileRevision, "upstreamRevision": ProfileBaseRevision, "appVersion": ProfileAppVersion, "systemVersion": profile.SystemVersion, "capabilities": caps}
 }
 
+// Keep the signed package identity and capability response identical on the
+// session transport and the bearer API. The latter still checks its slot grant.
+func platformMetadataMethod(name string) (any, bool) {
+	switch name {
+	case "getDeviceID":
+		id, _ := rpcGetDeviceID()
+		return id, true
+	case "getDeviceCapabilities":
+		return OpenWrtMetadata()["capabilities"], true
+	case "getLocalVersion":
+		return gin.H{"appVersion": ProfileAppVersion, "systemVersion": profile.SystemVersion, "sku": GetDeviceSKU(), "revision": ProfileRevision}, true
+	default:
+		return nil, false
+	}
+}
+
 // Main is the platform-specific entry into the root github.com/jetkvm/kvm
 // application. The board command sets up the least-privilege listener and
 // passes local provisioning information; neither route registration nor a
@@ -268,12 +284,8 @@ func openWrtRPC(c *gin.Context) {
 			return
 		}
 		v = out
-	case "getDeviceID":
-		v, _ = rpcGetDeviceID()
-	case "getDeviceCapabilities":
-		v = OpenWrtMetadata()["capabilities"]
-	case "getLocalVersion":
-		v = gin.H{"appVersion": ProfileAppVersion, "systemVersion": profile.SystemVersion, "sku": GetDeviceSKU(), "revision": ProfileRevision}
+	case "getDeviceID", "getDeviceCapabilities", "getLocalVersion":
+		v, _ = platformMetadataMethod(r.Method)
 	case "getLocalAuthSessionTimeout":
 		v = rpcGetLocalAuthSessionTimeout()
 	case "setLocalAuthSessionTimeout":

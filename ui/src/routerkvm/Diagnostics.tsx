@@ -61,6 +61,7 @@ const formatPause = (pauseMs: number) => {
 };
 
 export function Diagnostics() {
+  const [expanded, setExpanded] = useState(false);
   const [report, setReport] = useState<DiagnosticsReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -94,6 +95,7 @@ export function Diagnostics() {
         if (response.status === 401) {
           if (!disposed) {
             setSessionExpired(true);
+            setReport(null);
             setError("Session expired. Sign in again to view diagnostics.");
             setLoading(false);
           }
@@ -148,6 +150,7 @@ export function Diagnostics() {
       if (response.status === 401) {
         if (mounted.current) {
           setSessionExpired(true);
+          setReport(null);
           setError("Session expired. Sign in again to view diagnostics.");
         }
         return;
@@ -189,7 +192,6 @@ export function Diagnostics() {
     }
   };
 
-  const [expanded, setExpanded] = useState(false);
   const rows = report && [
     ["Uptime", formatDuration(report.uptime_seconds)],
     ["Version", report.app.version],
