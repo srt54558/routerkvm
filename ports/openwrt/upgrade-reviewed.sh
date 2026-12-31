@@ -14,7 +14,12 @@ for h in "$oldapk" "$newapk" "$oldelf" "$newelf"; do
 done
 init=/etc/init.d/routerkvm; base=/opt/routerkvm; cfg=$base/config
 [ ! -L "$base" ] && [ ! -L "$cfg" ] && [ ! -L "$init" ] && [ -d "$cfg" ] || die 'unexpected app layout'
-[ -d "$stage" ] && [ ! -L "$stage" ] && [ "$(stat -c '%u:%a' "$stage")" = 0:700 ] || die 'not a private staging directory'
+private_dir() {
+ [ -d "$1" ] && [ ! -L "$1" ] || return 1
+ LC_ALL=C ls -ldn "$1" | awk 'NF>=4 && $1=="drwx------" && $3=="0" && $4=="0"{ok=1} END{exit !ok}'
+}
+private_dir "$stage" && private_dir "$stage/keys" || die 'not a private staging directory'
+for utility in awk grep apk sha256sum cut find sort tar mktemp; do command -v "$utility" >/dev/null || die "missing required tool $utility"; done
 for f in old.apk new.apk keys/jetkvm-local.rsa.pub; do [ -f "$stage/$f" ] && [ ! -L "$stage/$f" ] || die 'missing staged material'; done
 cd "$stage"
 [ ! -e accepted ] && [ ! -L accepted ] || die 'unexpected preexisting health acknowledgement'
@@ -40,7 +45,7 @@ rollback() {
  [ "$rc" = 0 ] && exit 0
  "$init" stop >/dev/null 2>&1 || true
  if [ "$phase" = starting ]; then "$init" start || true; exit "$rc"; fi
- if ! state > "$backup/state.on-error" || ! cmp -s "$backup/state.before" "$backup/state.on-error"; then
+ if ! state > "$backup/state.on-error" || [ "$(hash "$backup/state.before")" != "$(hash "$backup/state.on-error")" ]; then
    echo 'App state changed; stopped, preserving BOTH states. Never auto-restore old credentials, scopes or second factor.' >&2; exit 125
  fi
  if apkx info -e "routerkvm=$new" >/dev/null; then
