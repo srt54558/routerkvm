@@ -25,10 +25,11 @@ import (
 // Runs the actual OpenWrt-target Go application, real auth/config and frontend.
 // Only the USB source is synthetic. No router, network service or real user data.
 func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
+	uxGate := os.Getenv("ROUTERKVM_NATIVE_SETTINGS_GATE") == "1"
 	mediaGate := os.Getenv("ROUTERKVM_MEDIA_BROWSER_GATE") == "1"
 	toolsGate := os.Getenv("ROUTERKVM_TOOLS_BROWSER_GATE") == "1"
 	targetsGate := os.Getenv("ROUTERKVM_TARGETS_GATE") == "1"
-	if os.Getenv("ROUTERKVM_BROWSER_GATE") != "1" && !toolsGate && !targetsGate && !mediaGate {
+	if os.Getenv("ROUTERKVM_BROWSER_GATE") != "1" && !toolsGate && !targetsGate && !mediaGate && !uxGate {
 		t.Skip("opt in: requires built device UI and local test browser")
 	}
 	wd, e := os.Getwd()
@@ -167,6 +168,9 @@ func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
 	}
 	if targetsGate {
 		script = "verify-targets.cjs"
+	}
+	if uxGate {
+		script = "verify-native-settings.cjs"
 	}
 	cmd := exec.CommandContext(ctx, "node", filepath.Join(repo, "ports/openwrt", script))
 	cmd.Env = append(os.Environ(), "ROUTERKVM_TEST_URL="+srv.URL, "ROUTERKVM_TEST_CERT="+cert, "CANDIDATE_UI=0")
