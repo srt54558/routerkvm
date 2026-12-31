@@ -1,3 +1,4 @@
+import { targetNavigation } from "@/routerkvm/target-selection";
 import { useCallback, useMemo } from "react";
 import { useNavigate, useParams } from "react-router";
 import type { NavigateOptions } from "react-router";
@@ -48,7 +49,7 @@ export function useDeviceUiNavigation() {
   // Use the standalone getPath function with the current deviceId
   const getPath = useCallback(
     (path: string): string => {
-      return getDeviceUiPath(path, deviceId);
+      const dest=getDeviceUiPath(path,deviceId);return import.meta.env.VITE_ROUTERKVM_VIEW_ONLY==="1" && (dest==="/"||dest.startsWith("/settings")||dest.startsWith("."))?targetNavigation(dest):dest;
     },
     [deviceId],
   );

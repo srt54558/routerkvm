@@ -1,3 +1,4 @@
+import { selectionKey } from "@/routerkvm/target-selection";
 import { EyeIcon } from "@phosphor-icons/react/Eye";
 import { EyeSlashIcon } from "@phosphor-icons/react/EyeSlash";
 import { useState } from "react";
@@ -23,6 +24,7 @@ const loader: LoaderFunction = async () => {
 
   const deviceRes = await api.GET(`${DEVICE_API}/device`);
   if (deviceRes.ok) return redirect("/");
+  if(import.meta.env.VITE_ROUTERKVM_VIEW_ONLY==="1"){try{sessionStorage.removeItem(selectionKey)}catch{/* no durable storage */}}
   return res;
 };
 

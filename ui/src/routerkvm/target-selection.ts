@@ -1,13 +1,23 @@
-// A target is selected per tab. Never infer a slot from an HDMI image, device
-// display name or connected-device index. Settings read back the same tab's
-// last explicit console location rather than changing another browser's slot.
-export function currentTarget():{slot:string;monitor:string}{
- const q=new URLSearchParams(location.search);
- if(location.pathname==="/" || q.has("slot") || q.has("monitor")){
- const pair=q.has("slot")||q.has("monitor")?{slot:q.get("slot")??"",monitor:q.get("monitor")??""}:{slot:"default",monitor:"primary"};
- try{sessionStorage.setItem("routerkvm-view-selection",JSON.stringify(pair))}catch{/* optional */}return pair;
+// Each tab owns its selection. A bare internal settings link or a close-button
+// redirect MUST NOT silently select a different host. A malformed explicit
+// selector remains invalid (never replaced with the previous/default slot).
+export const selectionKey="routerkvm-view-selection";
+export function parseTarget(search:string,previous?:string|null):{slot:string;monitor:string}{
+ const q=new URLSearchParams(search);if(q.has("slot")||q.has("monitor")){
+ return {slot:q.getAll("slot").length===1?q.get("slot")!:"",monitor:q.getAll("monitor").length===1?q.get("monitor")!:""};
  }
- try{const p=JSON.parse(sessionStorage.getItem("routerkvm-view-selection")??"null");if(p&&typeof p.slot==="string"&&typeof p.monitor==="string")return p}catch{/* optional */}
+ try{const p=JSON.parse(previous??"null");if(p&&typeof p.slot==="string"&&typeof p.monitor==="string")return {slot:p.slot,monitor:p.monitor}}catch{/* optional */}
  return {slot:"default",monitor:"primary"};
 }
+export function currentTarget():{slot:string;monitor:string}{
+ let prev=null;try{prev=sessionStorage.getItem(selectionKey)}catch{/* optional */}
+ const p=parseTarget(location.search,prev);
+ try{sessionStorage.setItem(selectionKey,JSON.stringify(p))}catch{/* optional */}
+ return p;
+}
 export function targetURL(path:string){const url=new URL(path,location.origin);const p=currentTarget();url.searchParams.set("slot",p.slot);url.searchParams.set("monitor",p.monitor);return url.pathname+url.search;}
+export function targetNavigation(path:string){const p=currentTarget();if(p.slot==="default"&&p.monitor==="primary")return path;
+ const [before,hash]=path.split("#",2);const [raw,query]=before.split("?",2);const q=new URLSearchParams(query);
+ if(!q.has("slot")&&!q.has("monitor")){q.set("slot",p.slot);q.set("monitor",p.monitor)}
+ return raw+"?"+q+(hash===undefined?"":"#"+hash);
+}
