@@ -432,18 +432,12 @@ func TestMQTTTLSVerificationAndCredentials(t *testing.T) {
 		ServerName: "10.20.10.51",
 		MinVersion: tls.VersionTLS12,
 	}
-	_, stopMismatch := startTestMQTT(t, a, cfg, mismatchOpts)
-	st = waitMQTTStatus(t, a, 2*time.Second, func(st mqttStatus) bool {
-		return st.State == "reconnecting" && st.LastError != ""
-	})
-	lower = strings.ToLower(st.LastError)
-	if !strings.Contains(lower, "certificate") && !strings.Contains(lower, "x509") && !strings.Contains(lower, "tls") {
-		t.Fatalf("unexpected TLS SAN error: %q", st.LastError)
+	if _, err := newMQTTManager(a, cfg, mqttIdentityForApp(a), mismatchOpts); err == nil {
+		t.Fatal("mismatched TLS server identity accepted")
 	}
 	if snap := mismatchBroker.snapshot(); len(snap.connects) != 0 || len(snap.publishes) != 0 {
 		t.Fatalf("mismatched TLS identity reached broker: %+v", snap)
 	}
-	stopMismatch()
 
 	// Production TLS options always verify certificates and use the configured
 	// broker literal as ServerName; an explicit insecure opt-out is rejected.

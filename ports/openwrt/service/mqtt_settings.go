@@ -59,6 +59,13 @@ func (a *app) applyMQTTLocked() error {
 	if err != nil {
 		return err
 	}
+	if cfg.Enabled {
+		prepared, err := newMQTTManager(a, cfg, mqttIdentityForApp(a), m.opts)
+		if err != nil {
+			return err
+		}
+		prepared.cancel()
+	}
 	if m.stop != nil {
 		if old := activeMQTTManager(a); old != nil {
 			old.mu.Lock()
@@ -141,6 +148,17 @@ func (a *app) configMQTT(form *mqttForm) (any, int, error) {
 			if _, e = resolveMQTTConfig(&check, a.lan, mqttIdentityForApp(a).nodeID); e != nil {
 				return nil, 400, e
 			}
+		}
+		if next.Enabled {
+			cfg, err := resolveMQTTConfig(&next, a.lan, mqttIdentityForApp(a).nodeID)
+			if err != nil {
+				return nil, 400, err
+			}
+			prepared, err := newMQTTManager(a, cfg, mqttIdentityForApp(a), m.opts)
+			if err != nil {
+				return nil, 400, err
+			}
+			prepared.cancel()
 		}
 		if e = storePrivateJSON(m.path, next); e != nil {
 			return nil, 500, errors.New("could not save app settings")

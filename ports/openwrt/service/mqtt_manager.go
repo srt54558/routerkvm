@@ -27,8 +27,13 @@ type mqttMessage struct {
 type mqttManagerOptions struct {
 	Address         string
 	TLSConfig       *tls.Config
-	CAPath          string // fixture-only override; empty uses mqttCAPath
-	CAOwnerUID      uint32 // fixture-only override; zero requires root ownership
+	CAPath          string  // fixture-only override; empty uses mqttCAPath
+	CAOwnerUID      uint32  // fixture-only override; zero requires root ownership
+	ClientCertPath  string  // fixture-only override; empty uses mqttClientCertPath
+	ClientKeyPath   string  // fixture-only override; empty uses mqttClientKeyPath
+	ClientIPPath    string  // fixture-only override; empty uses mqttClientIPPath
+	ClientOwnerUID  *uint32 // fixture-only override; nil requires root ownership
+	ClientOwnerGID  *uint32 // fixture-only override; nil requires webID ownership
 	Interval        time.Duration
 	BackoffMin      time.Duration
 	BackoffMax      time.Duration
@@ -166,6 +171,15 @@ func newMQTTManager(a *app, cfg mqttConfig, id mqttIdentity, opts mqttManagerOpt
 		backoffMax = backoffMin
 	}
 
+	clientCertPath, clientKeyPath, clientIPPath, clientOwnerUID, clientOwnerGID := mqttClientAuthFileOptions(opts)
+	clientCert, err := loadMQTTClientAuth(cfg.Broker, clientCertPath, clientKeyPath, clientIPPath, clientOwnerUID, clientOwnerGID)
+	if err != nil {
+		return nil, err
+	}
+	if clientCert != nil && !cfg.UseTLS {
+		return nil, errors.New("mqtt client certificate requires TLS")
+	}
+
 	var tlsCfg *tls.Config
 	if cfg.UseTLS {
 		if opts.TLSConfig != nil {
@@ -175,7 +189,6 @@ func newMQTTManager(a *app, cfg mqttConfig, id mqttIdentity, opts mqttManagerOpt
 			if caPath == "" {
 				caPath = mqttCAPath
 			}
-			var err error
 			tlsCfg, err = mqttTLSConfigWithOptionalCA(cfg.Broker, caPath, opts.CAOwnerUID)
 			if err != nil {
 				return nil, err
@@ -187,11 +200,18 @@ func newMQTTManager(a *app, cfg mqttConfig, id mqttIdentity, opts mqttManagerOpt
 		if tlsCfg.InsecureSkipVerify {
 			return nil, errors.New("mqtt TLS verification cannot be disabled")
 		}
-		if tlsCfg.ServerName == "" {
-			tlsCfg.ServerName = cfg.Broker
+		if tlsCfg.ServerName != "" && tlsCfg.ServerName != cfg.Broker {
+			return nil, errors.New("mqtt TLS server identity must match broker")
 		}
+		tlsCfg.ServerName = cfg.Broker
 		if tlsCfg.RootCAs == nil {
 			tlsCfg.RootCAs = mqttRootCertPool(nil)
+		}
+		if clientCert != nil {
+			tlsCfg.Certificates = append(tlsCfg.Certificates, *clientCert)
+		}
+		if len(tlsCfg.Certificates) > 0 && (cfg.Username == "" || cfg.Password == "") {
+			return nil, errors.New("mqtt client certificate requires broker username and password")
 		}
 	} else if opts.TLSConfig != nil {
 		return nil, errors.New("mqtt TLS config supplied for plaintext connection")
