@@ -120,6 +120,7 @@ export default function SettingsRoute() {
       },
     ],
     [
+      ...(routerKVMProfile ? [{ to: "targets", label: "Targets & monitors", icon: HardwareIcon }] : []),
       {
         to: "video",
         label: m.settings_video(),

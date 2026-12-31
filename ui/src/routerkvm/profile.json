@@ -11,6 +11,8 @@
       ],
       "settings": [
         "general",
+        "targets",
+        "mqtt",
         "video",
         "access",
         "appearance"

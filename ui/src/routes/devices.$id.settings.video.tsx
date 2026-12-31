@@ -324,7 +324,7 @@ export default function SettingsVideoRoute() {
         </SettingsItem>
 
         </>}
-        {routerKVMProfile && <><RouterKVMCaptureModes /><AudioPreferences /><FrameHistory /></>}
+        {routerKVMProfile && <><RouterKVMCaptureModes /><AudioPreferences /></>}
         <SettingsItem title={m.video_scaling_title()} description={m.video_scaling_description()}>
           <Select
             size="SM"
@@ -496,6 +496,7 @@ export default function SettingsVideoRoute() {
           )}
         </SettingsSection>
       )}
+    {routerKVMProfile && <FrameHistory />}
     </>
   );
 }

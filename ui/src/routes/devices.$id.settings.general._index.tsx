@@ -1,6 +1,3 @@
-import TargetSettings from "@/routerkvm/TargetSettings";
-import {TargetRecovery} from "@/routerkvm/TargetRecovery";
-import {HomeIntegrationSettings} from "@/routerkvm/HomeIntegrationSettings";
 import { Updates } from "@/routerkvm/Updates";
 import { RouterKVMDisplayName } from "@/routerkvm/DisplayName";
 import { routerKVMProfile } from "@/routerkvm/transport";
@@ -114,9 +111,6 @@ export default function SettingsGeneralRoute({
     <>
       <SettingsPageHeader title="RouterKVM" description="Local HDMI console for OpenWrt routers" />
       <RouterKVMDisplayName />
-      <TargetSettings />
-      <HomeIntegrationSettings />
-      <TargetRecovery />
       <SettingsSection>
         <SettingsItem title="Application" description="OpenWrt native build">{appVersion}</SettingsItem>
         <Updates />

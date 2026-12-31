@@ -68,6 +68,7 @@ const SettingsAccessTailscaleRoute = lazy(
 );
 const SettingsAccessCloudRoute = lazy(() => import("@routes/devices.$id.settings.access.cloud"));
 const SettingsAccessAgentsRoute = lazy(() => import("@routes/devices.$id.settings.access.agents"));
+const RouterTargetsRoute = lazy(() => import("@/routerkvm/TargetSettings"));
 const SettingsMqttRoute = lazy(() => import("@routes/devices.$id.settings.mqtt"));
 const SettingsAccessWireguardRoute = lazy(
   () => import("@routes/devices.$id.settings.access.wireguard"),
@@ -347,6 +348,8 @@ if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
         { path: "settings", element: <SettingsRoute />, children: [
           { index: true, element: null },
           { path: "general", element: <SettingsGeneralIndexRoute /> },
+          { path: "targets", element: <RouterTargetsRoute /> },
+          { path: "mqtt", element: <SettingsMqttRoute /> },
           { path: "access", children: [
             {index:true, element:<SettingsAccessIndexRoute />, loader:SettingsAccessIndexRoute.loader},
             {path:"local-auth",element:<SettingsAccessLocalAuthRoute />}

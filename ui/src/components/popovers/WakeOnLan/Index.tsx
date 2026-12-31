@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router";
 
 import notifications from "@/notifications";
 import { routerKVMProfile } from "@/routerkvm/transport";
 import { Panel } from "@components/Card";
+import { InlineError } from "@components/InlineError";
 import { usePopoverClose } from "@components/Popover";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { useRTCStore } from "@hooks/stores";
@@ -13,12 +15,14 @@ import AddDeviceForm from "./AddDeviceForm";
 import DeviceList, { StoredDevice } from "./DeviceList";
 import EmptyStateCard from "./EmptyStateCard";
 
-export default function WakeOnLanModal() {
+export default function WakeOnLanModal({ targetSlot }: { targetSlot?: string } = {}) {
   const [storedDevices, setStoredDevices] = useState<StoredDevice[]>([]);
   const [showAddForm, setShowAddForm] = useState(false);
   const { rpcDataChannel } = useRTCStore();
   const { send } = useJsonRpc();
   const close = usePopoverClose();
+  const navigate = useNavigate();
+  const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [addDeviceErrorMessage, setAddDeviceErrorMessage] = useState<string | null>(null);
 
@@ -27,6 +31,22 @@ export default function WakeOnLanModal() {
       setErrorMessage(null);
       if (!routerKVMProfile && rpcDataChannel?.readyState !== "open") return;
 
+      if (targetSlot !== undefined) {
+        setLoading(true);
+        void fetch("/routerkvm/integrations/wake?target=" + encodeURIComponent(targetSlot), {
+          method: "POST",
+        })
+          .then(async r => {
+            if (!r.ok) throw Error((await r.text()).slice(0, 200));
+            notifications.success(m.wake_on_lan_magic_sent_success());
+            close();
+          })
+          .catch(e =>
+            setErrorMessage(e instanceof Error ? e.message : m.wake_on_lan_failed_send_magic()),
+          )
+          .finally(() => setLoading(false));
+        return;
+      }
       const params: Record<string, string> = { macAddress };
       if (broadcastIP) {
         params.broadcastIP = broadcastIP;
@@ -46,7 +66,7 @@ export default function WakeOnLanModal() {
         }
       });
     },
-    [close, rpcDataChannel?.readyState, send],
+    [close, rpcDataChannel?.readyState, send, targetSlot],
   );
 
   const syncStoredDevices = useCallback(() => {
@@ -61,8 +81,38 @@ export default function WakeOnLanModal() {
 
   // Load stored devices from the backend
   useEffect(() => {
-    syncStoredDevices();
-  }, [syncStoredDevices]);
+    if (targetSlot === undefined) {
+      syncStoredDevices();
+      return;
+    }
+    const c = new AbortController();
+    setLoading(true);
+    setErrorMessage(null);
+    setStoredDevices([]);
+    void fetch("/routerkvm/targets", { signal: c.signal, cache: "no-store" })
+      .then(async r => {
+        if (!r.ok) throw Error("Target profile unavailable");
+        const { profiles } = (await r.json()) as {
+          profiles: { id: string; name: string; wakeMac?: string; replaces?: string }[];
+        };
+        const p = profiles.find(t => t.id === targetSlot);
+        if (!p || profiles.some(t => t.replaces === p.id))
+          throw Error("Target is unavailable or parked");
+        if (!c.signal.aborted)
+          setStoredDevices(p.wakeMac ? [{ name: p.name, macAddress: p.wakeMac }] : []);
+      })
+      .catch(e => {
+        if (!c.signal.aborted) setErrorMessage(e.message);
+      })
+      .finally(() => {
+        if (!c.signal.aborted) setLoading(false);
+      });
+    return () => c.abort();
+  }, [syncStoredDevices, targetSlot]);
+  const editTargets = () => {
+    close();
+    void navigate("/settings/targets?panel=profile");
+  };
 
   const onDeleteDevice = useCallback(
     (index: number) => {
@@ -111,7 +161,13 @@ export default function WakeOnLanModal() {
       <div data-stagger className="space-y-4 p-4">
         <SettingsPageHeader title={m.wake_on_lan()} description={m.wake_on_lan_description()} />
 
-        {showAddForm ? (
+        {loading ? (
+          <p role="status" className="text-sm text-ink-subtle">
+            Loading target…
+          </p>
+        ) : errorMessage && !storedDevices.length ? (
+          <InlineError text={errorMessage} />
+        ) : showAddForm ? (
           <AddDeviceForm
             setShowAddForm={setShowAddForm}
             errorMessage={addDeviceErrorMessage}
@@ -119,15 +175,19 @@ export default function WakeOnLanModal() {
             onAddDevice={onAddDevice}
           />
         ) : storedDevices.length === 0 ? (
-          <EmptyStateCard onClose={close} setShowAddForm={setShowAddForm} />
+          <EmptyStateCard
+            onClose={close}
+            setShowAddForm={targetSlot !== undefined ? editTargets : setShowAddForm}
+          />
         ) : (
           <DeviceList
             storedDevices={storedDevices}
             errorMessage={errorMessage}
             onSendMagicPacket={onSendMagicPacket}
-            onDeleteDevice={onDeleteDevice}
+            onDeleteDevice={targetSlot !== undefined ? undefined : onDeleteDevice}
             onClose={close}
-            setShowAddForm={setShowAddForm}
+            setShowAddForm={targetSlot !== undefined ? editTargets : setShowAddForm}
+            editTarget={targetSlot !== undefined}
           />
         )}
       </div>

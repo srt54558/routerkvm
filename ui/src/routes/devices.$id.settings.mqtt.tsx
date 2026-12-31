@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 
 import notifications from "@/notifications";
+import { sendRouterMqtt, type MqttExtras } from "@/routerkvm/mqttAdapter";
+import MqttEntities from "@/routerkvm/MqttEntities";
+import { routerKVMProfile } from "@/routerkvm/transport";
 import { Button } from "@components/Button";
 import { Checkbox } from "@components/Checkbox";
 import InputField from "@components/InputField";
@@ -15,6 +18,7 @@ import { useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages";
 
 interface MQTTSettings {
+  router?: MqttExtras;
   enabled: boolean;
   broker: string;
   port: number;
@@ -34,7 +38,7 @@ type SavePhase = "idle" | "testing" | "saving";
 
 const DEFAULT_PORT = 1883;
 const DEFAULT_TLS_PORT = 8883;
-const DEFAULT_BASE_TOPIC = "jetkvm";
+const DEFAULT_BASE_TOPIC = routerKVMProfile ? "" : "jetkvm";
 
 const mqttErrorPatterns: [RegExp, () => string][] = [
   [/not auth/i, () => m.mqtt_error_auth()],
@@ -63,7 +67,8 @@ function isDefaultPort(port: number) {
 }
 
 export default function SettingsMqttRoute() {
-  const { send } = useJsonRpc();
+  const { send: sendDevice } = useJsonRpc();
+  const send = routerKVMProfile ? sendRouterMqtt : sendDevice;
 
   const [settings, setSettings] = useState<MQTTSettings>({
     enabled: false,
@@ -171,6 +176,15 @@ export default function SettingsMqttRoute() {
         }
         notifications.success(m.mqtt_saved_disconnect());
         setConnectionState("disconnected");
+        if (routerKVMProfile)
+          setSettings(prev => ({
+            ...prev,
+            password: prev.password === settings.password ? "" : prev.password,
+            router: prev.router && {
+              ...prev.router,
+              hasSavedPassword: (resp.result as { hasPassword?: boolean }).hasPassword === true,
+            },
+          }));
       });
       return;
     }
@@ -202,6 +216,15 @@ export default function SettingsMqttRoute() {
           setConnectionState("disconnected");
           return;
         }
+        if (routerKVMProfile)
+          setSettings(prev => ({
+            ...prev,
+            password: prev.password === settings.password ? "" : prev.password,
+            router: prev.router && {
+              ...prev.router,
+              hasSavedPassword: (saveResp.result as { hasPassword?: boolean }).hasPassword === true,
+            },
+          }));
         notifications.success(m.mqtt_saved_success());
       });
     });
@@ -364,7 +387,7 @@ export default function SettingsMqttRoute() {
                       />
                     </SettingsItem>
 
-                    {settings.use_tls && (
+                    {!routerKVMProfile && settings.use_tls && (
                       <SettingsItem
                         title={m.mqtt_tls_insecure_title()}
                         description={m.mqtt_tls_insecure_description()}
@@ -402,7 +425,11 @@ export default function SettingsMqttRoute() {
                         <InputField
                           size="SM"
                           type="password"
-                          placeholder="password"
+                          placeholder={
+                            settings.router?.hasSavedPassword
+                              ? "Leave blank to keep saved password"
+                              : "password"
+                          }
                           value={settings.password}
                           onChange={e => updateField("password", e.target.value)}
                         />
@@ -446,7 +473,7 @@ export default function SettingsMqttRoute() {
                           <InputField
                             size="SM"
                             aria-label={m.mqtt_base_topic_label()}
-                            placeholder={DEFAULT_BASE_TOPIC}
+                            placeholder={DEFAULT_BASE_TOPIC || "routerkvm/<device-id>"}
                             value={settings.base_topic}
                             onChange={e => updateField("base_topic", e.target.value)}
                           />
@@ -459,8 +486,10 @@ export default function SettingsMqttRoute() {
             },
             {
               id: "control",
-              label: m.mqtt_remote_control_title(),
-              content: (
+              label: settings.router ? "Entities" : m.mqtt_remote_control_title(),
+              content: settings.router ? (
+                <MqttEntities value={settings.router} change={v => updateField("router", v)} />
+              ) : (
                 <>
                   <SettingsSection>
                     <SettingsItem

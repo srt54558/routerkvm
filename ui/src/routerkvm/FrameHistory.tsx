@@ -1,24 +1,153 @@
-import {targetURL} from "./target-selection";
-import {useEffect,useState} from "react";
-import {useCrashWatch} from "./crashWatch";
-import {Button} from "@components/Button";
-type State={armed:boolean;bytes:number;frames:{at:number;id:number}[]|null};
-const endpoint=(extra:Record<string,string>)=>{const q=new URLSearchParams();for(const [k,v]of Object.entries(extra))q.set(k,v);return targetURL("/flint/replay?"+q)};
-export default function FrameHistory(){
- const alerts=useCrashWatch();
- const [s,set]=useState<State>({armed:false,bytes:0,frames:[]}),[id,select]=useState(0),[msg,info]=useState("");
- const refresh=async(signal?:AbortSignal)=>{const r=await fetch(endpoint({}),{signal,cache:"no-store"});if(!r.ok)throw Error();const v=await r.json();if(!signal?.aborted)set(v)};
- useEffect(()=>{const a=new AbortController();const poll=()=>void refresh(a.signal).catch(()=>{});poll();const t=setInterval(poll,2500);return()=>{a.abort();clearInterval(t)}},[]);
- const action=async(v:string)=>{try{const r=await fetch(endpoint({action:v}),{method:"POST"});if(!r.ok)throw Error();select(0);info("");await refresh()}catch{info("Recorder unavailable for this source or session.")}};
- const frames=s.frames??[],chosen=frames.find(f=>f.id===id)??frames.at(-1);
- return <details className="p-2"><summary>Recent HDMI frames</summary>
- <p className="my-2 text-sm">Off by default. Arming keeps this capture active for up to 10 minutes, even if the viewer closes. Only the last minute is held in RAM (8 MiB limit). Logout, expiry or Clear discards it.</p>
- <Button theme="light" size="SM" text={s.armed?"Disarm and clear":"Arm for 10 minutes"} onClick={()=>void action(s.armed?"clear":"arm")}/>
- {s.armed&&<p>{frames.length} frames · {(s.bytes/1048576).toFixed(1)} MiB</p>}{msg&&<p>{msg}</p>}
- {s.armed&&chosen&&<><label>Review frame <input type="range" min="0" max={frames.length-1} value={frames.indexOf(chosen)} onChange={e=>select(frames[Number(e.target.value)].id)}/></label>
- <div>{new Date(chosen.at).toLocaleTimeString()}</div><img alt="Selected recent HDMI frame" src={endpoint({frame:String(chosen.id)})}/></>}
- <fieldset className="mt-3"><label><input type="checkbox" checked={alerts.enabled} onChange={e=>useCrashWatch.setState({enabled:e.target.checked,note:e.target.checked?"Watching in this browser":"Off"})}/> Browser crash/stalled-stream alerts</label>
- <p>Only while this browser is open and visible. OCR stays here; only a fixed event type is sent to the configured MQTT integration. No frames, phrases or recognized text leave in alerts. A stalled stream is not proof the computer crashed.</p>
- {alerts.enabled&&<><label>Match phrases (one per line)<textarea value={alerts.pattern} maxLength={808} onChange={e=>useCrashWatch.setState({pattern:e.target.value})}/></label><p>{alerts.note}</p></>}</fieldset>
- </details>
+import { useEffect, useState } from "react";
+
+import { Button } from "@components/Button";
+import { InlineError } from "@components/InlineError";
+import { Select } from "@components/Select";
+import { SettingsItem } from "@components/SettingsItem";
+import { SettingsSection } from "@components/SettingsSection";
+import Switch from "@components/Switch";
+import { TextAreaWithLabel } from "@components/TextArea";
+
+import { useCrashWatch } from "./crashWatch";
+import { targetURL } from "./target-selection";
+
+type State = { armed: boolean; bytes: number; frames: { at: number; id: number }[] | null };
+const endpoint = (extra: Record<string, string>) =>
+  targetURL("/flint/replay?" + new URLSearchParams(extra));
+export default function FrameHistory() {
+  const alerts = useCrashWatch();
+  const [state, set] = useState<State | null>(null),
+    [id, select] = useState(0),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const refresh = async (signal?: AbortSignal) => {
+    const r = await fetch(endpoint({}), { signal, cache: "no-store" });
+    if (!r.ok) throw Error("Recorder status unavailable");
+    const data = await r.json();
+    if (!signal?.aborted) set(data);
+  };
+  useEffect(() => {
+    const a = new AbortController();
+    const poll = () =>
+      void refresh(a.signal).catch(e => {
+        if (!a.signal.aborted) setError(e.message);
+      });
+    poll();
+    const timer = setInterval(poll, 2500);
+    return () => {
+      a.abort();
+      clearInterval(timer);
+    };
+  }, []);
+  async function action(v: string) {
+    setBusy(true);
+    try {
+      const r = await fetch(endpoint({ action: v }), { method: "POST" });
+      if (!r.ok) throw Error("Recorder unavailable for this source or session.");
+      select(0);
+      setError("");
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to change recorder state");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const frames = state?.frames ?? [],
+    chosen = frames.find(f => f.id === id) ?? frames.at(-1);
+  return (
+    <>
+      <SettingsSection
+        title="Recent HDMI frames"
+        footer="When armed, capture can continue after you close the viewer. Logout or expiry clears the in-memory history."
+      >
+        <SettingsItem
+          title="Frame recorder"
+          badge={state?.armed ? "Armed" : undefined}
+          badgeTheme="warning"
+          description="Keep up to one minute of frames in RAM (8 MiB). Stops automatically after ten minutes."
+          action={
+            <Button
+              size="SM"
+              theme="light"
+              disabled={!state}
+              loading={busy}
+              text={state?.armed ? "Disarm and clear" : "Arm for 10 minutes"}
+              onClick={() => void action(state?.armed ? "clear" : "arm")}
+            />
+          }
+        />
+        {error && (
+          <InlineError
+            text={error}
+            onRetry={() =>
+              void refresh()
+                .then(() => setError(""))
+                .catch(e => setError(e.message))
+            }
+          />
+        )}
+        {state?.armed && (
+          <SettingsItem
+            title="Buffered frames"
+            description={frames.length + " frames · " + (state.bytes / 1048576).toFixed(1) + " MiB"}
+            action={
+              chosen && (
+                <Select
+                  aria-label="Review frame"
+                  size="SM"
+                  value={String(chosen.id)}
+                  options={frames.map(f => ({
+                    value: String(f.id),
+                    label: new Date(f.at).toLocaleTimeString(),
+                  }))}
+                  onChange={v => select(Number(v))}
+                />
+              )
+            }
+          />
+        )}
+        {state?.armed && chosen && (
+          <div>
+            <img
+              className="mx-auto max-h-60 rounded-lg object-contain"
+              alt="Selected recent HDMI frame"
+              src={endpoint({ frame: String(chosen.id) })}
+            />
+          </div>
+        )}
+      </SettingsSection>
+      <SettingsSection title="Stream alerts">
+        <SettingsItem
+          title="Watch for stalls and crash text"
+          description="Runs only in this visible browser. Sends event types to MQTT, never frames or recognized text. A stalled stream doesn't prove the target crashed."
+        >
+          <Switch
+            checked={alerts.enabled}
+            onChange={e =>
+              useCrashWatch.setState({
+                enabled: e.target.checked,
+                note: e.target.checked ? "Watching in this browser" : "Off",
+              })
+            }
+          />
+        </SettingsItem>
+        {alerts.enabled && (
+          <div>
+            <TextAreaWithLabel
+              label="Match phrases"
+              description="One phrase per line."
+              rows={3}
+              value={alerts.pattern}
+              maxLength={808}
+              onChange={e => useCrashWatch.setState({ pattern: e.target.value })}
+            />
+            <p role="status" className="mt-2 text-xs text-ink-subtle">
+              {alerts.note}
+            </p>
+          </div>
+        )}
+      </SettingsSection>
+    </>
+  );
 }

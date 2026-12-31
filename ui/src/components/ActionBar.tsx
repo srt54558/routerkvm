@@ -424,7 +424,7 @@ export default function Actionbar({
       icon: PowerIcon,
       group: "power",
       priority: 6,
-      panel: routerKVMProfile ? <div className="space-y-2 p-4"><p>Wake configured target {wakeSlot}. A missing HDMI signal does not identify a target.</p>{wakeState!=="online"&&<Button text="Send wake packet" size="SM" theme="light" onClick={()=>void fetch("/routerkvm/integrations/wake?target="+encodeURIComponent(wakeSlot),{method:"POST"}).then(async r=>r.ok?toast.success("Wake packet submitted"):toast.error((await r.text()).slice(0,100))).catch(()=>toast.error("Wake request unavailable"))}/>}</div> : <WakeOnLanModal />,
+      panel: <WakeOnLanModal targetSlot={routerKVMProfile ? wakeSlot : undefined} />,
     },
     extensions && {
       id: "extension",

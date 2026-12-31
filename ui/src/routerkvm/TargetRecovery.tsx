@@ -1,26 +1,387 @@
-import {currentTarget} from "@/routerkvm/target-selection";
-import {useEffect,useState} from "react";
-import {Button} from "@components/Button";
-import {SettingsItem} from "@components/SettingsItem";
-import {SettingsSection} from "@components/SettingsSection";
-type C={enabled:boolean;kind:string;endpoint:string;entity:string;token:string;topic:string};
-const blank:C={enabled:false,kind:"homeassistant",endpoint:"",entity:"",token:"",topic:""};
-export function TargetRecovery(){
- const [slot,slotSet]=useState(()=>currentTarget().slot),[c,set]=useState<C>(blank),[open,show]=useState(false),[busy,wait]=useState(false),[msg,note]=useState(""),[presence,seen]=useState("unknown"),[chain,chainSet]=useState(""),[hasToken,remember]=useState(false);
- const url=(op:string)=>"/routerkvm/integrations/"+op+"?target="+encodeURIComponent(slot);
- const post=(op:string,p:unknown)=>fetch(url(op),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});
- useEffect(()=>{if(!open)return;const ac=new AbortController();let alive=true;const get=()=>fetch(url("presence"),{signal:ac.signal,cache:"no-store"}).then(r=>r.ok?r.json():{state:"unknown"}).then(d=>{if(alive)seen(d.state||"unknown")}).catch(()=>{});void get();let timer=setInterval(get,10000);
- fetch(url("power/config"),{signal:ac.signal,cache:"no-store"}).then(async r=>{if(!r.ok)throw Error(await r.text());const v=await r.json();if(alive){set({...blank,...v.config,token:""});remember(!!v.hasToken);if(v.pendingAgentRequest)note("An API token requested power "+v.pendingAgentRequest.action+". Nothing has been sent. Confirm an action below only if you intend it.")}}).catch(e=>{if(alive){set(blank);remember(false);note(String(e))}});return()=>{alive=false;ac.abort();clearInterval(timer)}},[slot,open]);
- const op=async(f:()=>Promise<void>)=>{wait(true);try{await f()}catch(e){note(String(e))}finally{wait(false)}};
- const doPower=async(action:string)=>{let r=await post("power/prepare",{action});if(!r.ok)throw Error(await r.text());const v=await r.json();const confirm=window.prompt("This acts on the external power switch, not the RouterKVM service. Power off may lose unsaved data. Type: "+v.confirm);if(confirm!==v.confirm){note("Cancelled");return};r=await post("power/execute",{action,challenge:v.challenge,confirm});if(!r.ok)throw Error(await r.text());note("Command submitted; actual power state is unverified.")};
- return <SettingsSection><SettingsItem title="Target recovery" description="Optional external power and iPXE; never changes router DHCP."><Button size="SM" theme="light" text={open?"Close":"Configure"} onClick={()=>show(!open)}/></SettingsItem>{open&&<div className="space-y-3 p-4"><label>Target slot <input value={slot} maxLength={32} disabled={busy} onChange={e=>{slotSet(e.target.value);seen("unknown");set(blank);note("")}}/></label><p>Presence: {presence}. No recent evidence means unknown, not powered off.</p>
- {presence!=="online"&&<Button size="SM" theme="light" disabled={busy} text="Wake configured target" onClick={()=>void op(async()=>{let r=await post("wake",{});if(!r.ok)throw Error(await r.text());note("Wake packet submitted, not confirmation of power.")})}/>}
- <p>Attach only a dedicated target power switch. Never map this router's supply.</p>
- <label><input type="checkbox" checked={c.enabled} onChange={e=>set({...c,enabled:e.target.checked})}/> Enable target power control</label>
- <select value={c.kind} onChange={e=>set({...blank,kind:e.target.value,enabled:c.enabled})}><option value="homeassistant">Home Assistant switch</option><option value="https">HTTPS action</option><option value="mqtt">MQTT action topic</option></select>
- {(c.kind==="mqtt"?["topic"] as const:c.kind==="homeassistant"?["endpoint","entity","token"] as const:["endpoint","token"] as const).map(k=><label key={k} className="block">{k==="token"&&hasToken?"Token (blank keeps existing)":k}<input value={c[k]} type={k==="token"?"password":"text"} onChange={e=>set({...c,[k]:e.target.value})}/></label>)}
- <Button size="SM" theme="light" disabled={busy} text="Save power mapping" onClick={()=>void op(async()=>{if(!window.confirm("Bind this external switch to "+slot+"? Verify this is not the router's supply."))return;let r=await post("power/config",{config:c,keepToken:hasToken&&!c.token&&c.kind!=="mqtt",confirmTarget:slot});if(!r.ok)throw Error(await r.text());remember(!!c.token||(hasToken&&c.kind!=="mqtt"));set({...c,token:""});note("Saved. No power command sent.")})}/>
- {c.enabled&&(["on","off"] as const).map(a=><Button size="SM" theme="light" key={a} disabled={busy} text={"Power "+a+"…"} onClick={()=>void op(()=>doPower(a))}/>)}
- <label className="block">Trusted LAN HTTPS iPXE chain URL <input value={chain} onChange={e=>chainSet(e.target.value)} placeholder="https://192.168.1.5/boot/rescue.ipxe"/></label>
- <Button size="SM" theme="light" disabled={busy||!chain} text="Download iPXE chain file" onClick={()=>void op(async()=>{const r=await fetch(url("pxe")+"&chain="+encodeURIComponent(chain),{method:"POST"});if(!r.ok)throw Error(await r.text());const b=URL.createObjectURL(await r.blob()),a=document.createElement("a");a.href=b;a.download=slot+".ipxe";a.click();setTimeout(()=>URL.revokeObjectURL(b),1000);note("Downloaded. No boot, DHCP or TFTP changes.")})}/><p>{msg}</p></div>}</SettingsSection>;
+import { useEffect, useState } from "react";
+
+import notifications from "@/notifications";
+import { Button } from "@components/Button";
+import { ConfirmDialog } from "@components/ConfirmDialog";
+import { InlineError } from "@components/InlineError";
+import InputField from "@components/InputField";
+import { Select } from "@components/Select";
+import { SettingsItem } from "@components/SettingsItem";
+import { SettingsSection } from "@components/SettingsSection";
+import Switch from "@components/Switch";
+
+import { currentTarget } from "./target-selection";
+import { useTargetChoices } from "./useTargetChoices";
+
+type Config = {
+  enabled: boolean;
+  kind: string;
+  endpoint: string;
+  entity: string;
+  token: string;
+  topic: string;
+};
+type Challenge = { action: string; challenge: string; confirm: string; slot: string };
+const blank: Config = {
+  enabled: false,
+  kind: "homeassistant",
+  endpoint: "",
+  entity: "",
+  token: "",
+  topic: "",
+};
+const kinds = [
+  { value: "homeassistant", label: "Home Assistant switch" },
+  { value: "https", label: "HTTPS endpoint" },
+  { value: "mqtt", label: "MQTT topic" },
+];
+async function ensure(reply: Response) {
+  if (!reply.ok) throw Error((await reply.text()).slice(0, 200) || "Request failed");
+  return reply;
+}
+
+export function TargetRecovery() {
+  const [slot, choose] = useState(() => currentTarget().slot);
+  const profiles = useTargetChoices();
+  const [config, set] = useState<Config>(blank),
+    [busy, wait] = useState(false),
+    [error, note] = useState(""),
+    [presence, seen] = useState("unknown"),
+    [chain, setChain] = useState(""),
+    [hasToken, remember] = useState(false),
+    [pending, setPending] = useState(""),
+    [mapping, setMapping] = useState(false),
+    [confirm, ask] = useState<Challenge | null>(null),
+    [typed, type] = useState(""),
+    [loaded, ready] = useState(false),
+    [savedConfig, setSavedConfig] = useState<Config | null>(null);
+  const url = (op: string) =>
+    "/routerkvm/integrations/" + op + "?target=" + encodeURIComponent(slot);
+  const post = (op: string, body: unknown) =>
+    fetch(url(op), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(ensure);
+  useEffect(() => {
+    let alive = true;
+    const c = new AbortController();
+    const base = "/routerkvm/integrations/";
+    const read = (op: string) =>
+      fetch(base + op + "?target=" + encodeURIComponent(slot), {
+        cache: "no-store",
+        signal: c.signal,
+      })
+        .then(ensure)
+        .then(r => r.json());
+    ready(false);
+    ask(null);
+    type("");
+    setMapping(false);
+    set(blank);
+    setSavedConfig(null);
+    remember(false);
+    setPending("");
+    setChain("");
+    note("");
+    seen("unknown");
+    const check = () =>
+      read("presence")
+        .then(d => {
+          if (alive) seen(d.state || "unknown");
+        })
+        .catch(() => {
+          if (alive) seen("unknown");
+        });
+    void check();
+    const t = setInterval(check, 10000);
+    void read("power/config")
+      .then(d => {
+        if (!alive) return;
+        const cfg = { ...blank, ...d.config, token: "" };
+        set(cfg);
+        setSavedConfig(cfg);
+        remember(!!d.hasToken);
+        ready(true);
+        if (d.pendingAgentRequest)
+          setPending(
+            "An agent requested power " +
+              d.pendingAgentRequest.action +
+              ". No power command has been sent.",
+          );
+      })
+      .catch(e => {
+        if (alive) note(e.message);
+      });
+    return () => {
+      alive = false;
+      c.abort();
+      clearInterval(t);
+    };
+  }, [slot]);
+  async function perform(f: () => Promise<void>) {
+    wait(true);
+    note("");
+    try {
+      await f();
+    } catch (e) {
+      note(e instanceof Error ? e.message : "Request failed");
+    } finally {
+      wait(false);
+    }
+  }
+  const dirty = JSON.stringify(config) !== JSON.stringify(savedConfig);
+  const field = (k: keyof Config, label: string, secret = false) => (
+    <SettingsItem
+      key={k}
+      title={label}
+      description={secret && hasToken ? "Leave blank to keep the saved token." : undefined}
+    >
+      <div className="w-56 max-w-full">
+        <InputField
+          size="SM"
+          type={secret ? "password" : "text"}
+          autoComplete="off"
+          disabled={busy}
+          value={String(config[k])}
+          onChange={e => set({ ...config, [k]: e.target.value })}
+        />
+      </div>
+    </SettingsItem>
+  );
+  const selectOptions = profiles.map(p => ({ value: p.id, label: p.name }));
+  if (!selectOptions.some(o => o.value === slot)) selectOptions.push({ value: slot, label: slot });
+  return (
+    <>
+      <SettingsSection title="Recovery target">
+        <SettingsItem
+          title="Computer"
+          description="Recovery actions apply only to the selected target."
+        >
+          <Select
+            size="SM"
+            value={slot}
+            options={selectOptions}
+            disabled={busy || !!confirm || mapping}
+            onChange={choose}
+          />
+        </SettingsItem>
+        <SettingsItem
+          title="Network presence"
+          description={
+            presence === "online"
+              ? "Recent evidence from the router."
+              : "No recent evidence is not proof the computer is off."
+          }
+          badge={presence}
+          status={presence === "online" ? "ok" : "attention"}
+          action={
+            presence !== "online" && (
+              <Button
+                size="SM"
+                theme="light"
+                disabled={busy}
+                text="Wake target"
+                onClick={() =>
+                  void perform(async () => {
+                    await post("wake", {});
+                    notifications.success("Wake packet submitted");
+                  })
+                }
+              />
+            )
+          }
+        />
+      </SettingsSection>
+      {error && <InlineError text={error} />}
+      <SettingsSection
+        title="External power"
+        footer="Use a switch dedicated to this computer. Never select the router's own power supply."
+      >
+        <SettingsItem
+          title="Power switch"
+          description="Send on or off commands through your configured integration."
+        >
+          <Switch
+            disabled={!loaded || busy}
+            checked={config.enabled}
+            onChange={e => set({ ...config, enabled: e.target.checked })}
+          />
+        </SettingsItem>
+        {config.enabled && (
+          <>
+            <SettingsItem title="Integration">
+              <Select
+                size="SM"
+                value={config.kind}
+                options={kinds}
+                disabled={busy}
+                onChange={kind => set({ ...blank, kind, enabled: true })}
+              />
+            </SettingsItem>
+            {config.kind === "mqtt" ? (
+              field("topic", "Action topic")
+            ) : (
+              <>
+                {field("endpoint", "HTTPS endpoint")}
+                {config.kind === "homeassistant" && field("entity", "Switch entity")}
+                {field("token", "Access token", true)}
+              </>
+            )}
+          </>
+        )}
+        {dirty && loaded && (
+          <div>
+            <Button
+              size="SM"
+              theme="primary"
+              text="Save mapping"
+              disabled={busy}
+              onClick={() => setMapping(true)}
+            />
+          </div>
+        )}
+        {savedConfig?.enabled && !dirty && (
+          <SettingsItem
+            title="Switch power"
+            description={pending || "You'll confirm the target before a command is sent."}
+            action={
+              <div className="flex flex-wrap gap-2">
+                {["on", "off"].map(action => (
+                  <Button
+                    size="SM"
+                    theme="light"
+                    disabled={busy}
+                    key={action}
+                    text={"Power " + action + "…"}
+                    onClick={() =>
+                      void perform(async () => {
+                        const v = await (await post("power/prepare", { action })).json();
+                        type("");
+                        ask({ action, challenge: v.challenge, confirm: v.confirm, slot });
+                      })
+                    }
+                  />
+                ))}
+              </div>
+            }
+          />
+        )}
+      </SettingsSection>
+      <SettingsSection
+        title="Network boot"
+        footer="Downloads a chain file only. It doesn't boot the computer or change DHCP or TFTP."
+      >
+        <SettingsItem title="iPXE chain URL" description="Use a trusted HTTPS server on your LAN.">
+          <div className="w-60 max-w-full">
+            <InputField
+              size="SM"
+              type="url"
+              disabled={busy}
+              value={chain}
+              onChange={e => setChain(e.target.value)}
+              placeholder="https://192.168.1.5/rescue.ipxe"
+            />
+          </div>
+        </SettingsItem>
+        <div>
+          <Button
+            size="SM"
+            theme="light"
+            disabled={busy || !chain}
+            text="Download chain file"
+            onClick={() =>
+              void perform(async () => {
+                const r = await ensure(
+                  await fetch(url("pxe") + "&chain=" + encodeURIComponent(chain), {
+                    method: "POST",
+                  }),
+                );
+                const u = URL.createObjectURL(await r.blob()),
+                  a = document.createElement("a");
+                a.href = u;
+                a.download = slot + ".ipxe";
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(u), 5000);
+              })
+            }
+          />
+        </div>
+      </SettingsSection>
+      <ConfirmDialog
+        open={mapping}
+        onClose={() => setMapping(false)}
+        title="Save power mapping?"
+        description={
+          "Confirm that this switch controls " +
+          slot +
+          ", not the router. Saving won't send a power command."
+        }
+        confirmText="Save mapping"
+        onConfirm={() => {
+          setMapping(false);
+          void perform(async () => {
+            await post("power/config", {
+              config,
+              keepToken: hasToken && !config.token && config.kind !== "mqtt",
+              confirmTarget: slot,
+            });
+            remember(!!config.token || (hasToken && config.kind !== "mqtt"));
+            const clean = { ...config, token: "" };
+            set(clean);
+            setSavedConfig(clean);
+            notifications.success("Power mapping saved");
+          });
+        }}
+      />
+      <ConfirmDialog
+        open={!!confirm}
+        onClose={() => {
+          ask(null);
+          type("");
+        }}
+        variant="danger"
+        title={"Power " + (confirm?.action ?? "") + " target?"}
+        description={
+          "This operates the external switch for " +
+          slot +
+          ". Power off can cause data loss. Type the confirmation exactly."
+        }
+        confirmText="Send power command"
+        onConfirm={() => {
+          if (!confirm || confirm.slot !== slot || typed !== confirm.confirm) {
+            note("Confirmation did not match. No command sent.");
+            return;
+          }
+          const v = confirm;
+          ask(null);
+          type("");
+          void perform(async () => {
+            await post("power/execute", {
+              action: v.action,
+              challenge: v.challenge,
+              confirm: typed,
+            });
+            notifications.success("Command submitted; physical power state is unverified.");
+            setPending("");
+          });
+        }}
+      >
+        {confirm && (
+          <>
+            <p className="font-mono">{confirm.confirm}</p>
+            <InputField
+              aria-label="Power confirmation"
+              size="SM"
+              value={typed}
+              onChange={e => type(e.target.value)}
+            />
+            {typed && typed !== confirm.confirm && (
+              <InlineError text="Enter the displayed phrase exactly." />
+            )}
+          </>
+        )}
+      </ConfirmDialog>
+    </>
+  );
 }

@@ -17,7 +17,8 @@ interface DeviceListProps {
   storedDevices: StoredDevice[];
   errorMessage: string | null;
   onSendMagicPacket: (macAddress: string, broadcastIP?: string) => void;
-  onDeleteDevice: (index: number) => void;
+  editTarget?: boolean;
+  onDeleteDevice?: (index: number) => void;
   onClose: () => void;
   setShowAddForm: (show: boolean) => void;
 }
@@ -27,6 +28,7 @@ export default function DeviceList({
   errorMessage,
   onSendMagicPacket,
   onDeleteDevice,
+  editTarget,
   onClose,
   setShowAddForm,
 }: DeviceListProps) {
@@ -60,22 +62,24 @@ export default function DeviceList({
                     theme="danger"
                     text={m.delete()}
                     onClick={() => {
-                      onDeleteDevice(index);
+                      onDeleteDevice?.(index);
                       setDeleteIndex(null);
                     }}
                   />
                 </div>
               ) : (
                 <div className="flex shrink-0 items-center gap-x-1.5">
-                  <div className="opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
-                    <Button
-                      size="XS"
-                      theme="blank"
-                      LeadingIcon={TrashIcon}
-                      onClick={() => setDeleteIndex(index)}
-                      aria-label={m.wake_on_lan_device_list_delete_device()}
-                    />
-                  </div>
+                  {onDeleteDevice && (
+                    <div className="opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+                      <Button
+                        size="XS"
+                        theme="blank"
+                        LeadingIcon={TrashIcon}
+                        onClick={() => setDeleteIndex(index)}
+                        aria-label={m.wake_on_lan_device_list_delete_device()}
+                      />
+                    </div>
+                  )}
                   <Button
                     size="XS"
                     theme="light"
@@ -95,9 +99,9 @@ export default function DeviceList({
         <Button
           size="SM"
           theme="primary"
-          text={m.wake_on_lan_device_list_add_new_device()}
+          text={editTarget ? "Edit target" : m.wake_on_lan_device_list_add_new_device()}
           onClick={() => setShowAddForm(true)}
-          LeadingIcon={PlusIcon}
+          LeadingIcon={editTarget ? undefined : PlusIcon}
         />
       </div>
     </div>
