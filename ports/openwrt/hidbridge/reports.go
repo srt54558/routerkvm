@@ -85,6 +85,11 @@ func (s *Session) Report(m []byte) error {
 			return ErrUnsupported
 		}
 		x, y := int(binary.BigEndian.Uint32(m[1:5])), int(binary.BigEndian.Uint32(m[5:9]))
+		if !s.absolute && s.buttons != 0 {
+			if e := s.Device.Relative(0, 0, 0, 0); e != nil {
+				return e
+			}
+		}
 		if e := s.Device.Absolute(x, y, m[9], 0); e != nil {
 			return e
 		}
@@ -96,6 +101,11 @@ func (s *Session) Report(m []byte) error {
 	case 6:
 		if len(m) != 4 {
 			return ErrUnsupported
+		}
+		if s.absolute && s.buttons != 0 {
+			if e := s.Device.Absolute(s.lastX, s.lastY, 0, 0); e != nil {
+				return e
+			}
 		}
 		if e := s.Device.Relative(int8(m[1]), int8(m[2]), m[3], 0); e != nil {
 			return e

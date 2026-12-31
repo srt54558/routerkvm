@@ -27,8 +27,46 @@ type hidScene struct {
 type hidReviewState struct {
 	mu      sync.Mutex
 	pending map[string]*hidReview
+	leases  map[string]*navigationLease
 }
+type navigationLease struct {
+	ID        string    `json:"id"`
+	Slot      string    `json:"slot"`
+	TokenID   string    `json:"tokenId"`
+	Remaining int       `json:"remaining"`
+	Until     time.Time `json:"until"`
+	scene     hidScene
+	lastSeen  time.Time
+	owner     *http.Request
+}
+
+func (s *hidReviewState) current(slot string) *navigationLease {
+	l := s.leases[slot]
+	if l != nil && (!time.Now().Before(l.Until) || time.Since(l.lastSeen) > 4*time.Second) {
+		delete(s.leases, slot)
+		return nil
+	}
+	return l
+}
+func navigationOnly(m string, p map[string]any) bool {
+	if m == "move_mouse" {
+		return true
+	}
+	if m != "press_key" {
+		return false
+	}
+	k, _ := p["keys"].(string)
+	switch strings.ToLower(k) {
+	case "up", "down", "left", "right", "home", "end":
+		return true
+	}
+	return false
+}
+
 type hidReview struct {
+	Navigation bool `json:"navigation"`
+	scene      hidScene
+
 	ID       string `json:"id"`
 	Slot     string `json:"slot"`
 	TokenID  string `json:"tokenId"`
@@ -42,6 +80,11 @@ type hidReview struct {
 func (a *app) releaseReviewedInput(id string) {
 	a.review.mu.Lock()
 	defer a.review.mu.Unlock()
+	for slot, l := range a.review.leases {
+		if id == "" || l.TokenID == id {
+			delete(a.review.leases, slot)
+		}
+	}
 	for _, r := range a.review.pending {
 		if id == "" || r.TokenID == id {
 			r.cancel()
@@ -63,7 +106,11 @@ func (a *app) hidReviewHTTP(w http.ResponseWriter, r *http.Request) bool {
 	switch r.Method {
 	case "GET":
 		if p == nil || p.consumed {
-			j(w, 200, nil)
+			grant := a.review.current(slot)
+			if grant != nil && grant.owner != nil && r.Header.Get("Cookie") == grant.owner.Header.Get("Cookie") {
+				grant.lastSeen = time.Now()
+			}
+			j(w, 200, grant)
 		} else {
 			j(w, 200, p)
 		}
@@ -73,12 +120,43 @@ func (a *app) hidReviewHTTP(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		var d struct {
-			ID     string `json:"id"`
-			Accept bool   `json:"accept"`
+			ID         string `json:"id"`
+			Accept     bool   `json:"accept"`
+			Navigation bool   `json:"navigation"`
+			Stop       bool   `json:"stop"`
 		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 256)).Decode(&d) != nil || p == nil || p.consumed || p.ID != d.ID {
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 256)).Decode(&d) != nil {
+			http.Error(w, "Invalid decision", 400)
+			return true
+		}
+		if d.Stop {
+			l := a.review.current(slot)
+			if l != nil && d.ID == l.ID {
+				delete(a.review.leases, slot)
+				if p != nil && p.TokenID == l.TokenID {
+					p.cancel()
+				}
+				j(w, 200, map[string]bool{"stopped": true})
+				return true
+			}
+			http.Error(w, "No matching grant", 409)
+			return true
+		}
+		if p == nil || p.consumed || p.ID != d.ID {
 			http.Error(w, "No matching pending action", 409)
 			return true
+		}
+		if d.Navigation {
+			if !p.Navigation || !d.Accept {
+				http.Error(w, "Not eligible for navigation grant", 400)
+				return true
+			}
+			if a.review.leases == nil {
+				a.review.leases = map[string]*navigationLease{}
+			}
+			owner := &http.Request{Header: make(http.Header), TLS: r.TLS}
+			owner.Header.Set("Cookie", r.Header.Get("Cookie"))
+			a.review.leases[slot] = &navigationLease{owner: owner, lastSeen: time.Now(), ID: p.ID, Slot: slot, TokenID: p.TokenID, Remaining: 7, Until: time.Now().Add(15 * time.Second), scene: p.scene}
 		}
 		p.consumed = true
 		p.decision <- d.Accept
@@ -179,7 +257,7 @@ func reviewedReports(method string, p map[string]any, s hidScene) (string, [][]b
 		return "", nil, bad
 	}
 }
-func (a *app) reviewedInput(ctx context.Context, tokenID, slot, method string, params map[string]any, check func() error) (any, error) {
+func (a *app) reviewedInput(ctx context.Context, tokenID, slot, method string, params map[string]any, check func() error) (result any, err error) {
 	if check == nil || check() != nil || tokenID == "" || slot == "" || a.hidScene == nil {
 		return nil, errors.New("input not granted")
 	}
@@ -197,7 +275,7 @@ func (a *app) reviewedInput(ctx context.Context, tokenID, slot, method string, p
 	}
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	p := &hidReview{ID: hex.EncodeToString(nonce[:]), Slot: slot, TokenID: tokenID, Summary: summary, decision: make(chan bool, 1), cancel: cancel}
+	p := &hidReview{Navigation: navigationOnly(method, params), scene: scene, ID: hex.EncodeToString(nonce[:]), Slot: slot, TokenID: tokenID, Summary: summary, decision: make(chan bool, 1), cancel: cancel}
 	a.review.mu.Lock()
 	if a.review.pending == nil {
 		a.review.pending = map[string]*hidReview{}
@@ -207,8 +285,22 @@ func (a *app) reviewedInput(ctx context.Context, tokenID, slot, method string, p
 		return nil, errors.New("action already pending")
 	}
 	a.review.pending[slot] = p
+	var reuse *navigationLease
+	if l := a.review.current(slot); l != nil && l.Remaining > 0 && l.TokenID == tokenID && scene == l.scene && p.Navigation {
+		l.Remaining--
+		reuse = l
+		p.consumed = true
+		p.decision <- true
+	}
 	a.review.mu.Unlock()
-	defer func() { a.review.mu.Lock(); delete(a.review.pending, slot); a.review.mu.Unlock() }()
+	defer func() {
+		a.review.mu.Lock()
+		delete(a.review.pending, slot)
+		if l := a.review.leases[slot]; err != nil && l != nil && l.ID == p.ID {
+			delete(a.review.leases, slot)
+		}
+		a.review.mu.Unlock()
+	}()
 	select {
 	case <-ctx.Done():
 		return nil, errors.New("action not approved")
@@ -219,7 +311,14 @@ func (a *app) reviewedInput(ctx context.Context, tokenID, slot, method string, p
 	}
 	eligible := func() bool {
 		cur, ok := a.hidScene(slot, "primary")
-		return ok && cur == scene && ctx.Err() == nil && check() == nil
+		valid := ok && cur == scene && ctx.Err() == nil && check() == nil
+		if reuse != nil {
+			a.review.mu.Lock()
+			valid = valid && a.review.current(slot) == reuse
+			a.review.mu.Unlock()
+			valid = valid && reuse.owner != nil && a.authorized(reuse.owner)
+		}
+		return valid
 	}
 	if !eligible() {
 		return nil, errors.New("input authorization or target changed")
