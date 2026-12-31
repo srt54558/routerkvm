@@ -40,6 +40,7 @@ import {
   VideoPausedOverlay,
 } from "@components/VideoOverlay";
 import VideoTouch from "@components/VideoTouch";
+import VideoViewport from "@components/VideoViewport";
 import VirtualKeyboard from "@components/VirtualKeyboard";
 import { listenForMouseMotion } from "@hooks/mouseMotion";
 import {
@@ -70,6 +71,8 @@ import useMouse, { type MouseMotion } from "@hooks/useMouse";
 import usePhoneLayout from "@hooks/usePhoneLayout";
 import usePictureSchedule from "@hooks/usePictureSchedule";
 import useTypeByCharacter from "@hooks/useTypeByCharacter";
+import useVideoViewport from "@hooks/useVideoViewport";
+import { viewportTransformStyle } from "@/hooks/videoViewport";
 import { m } from "@localizations/messages.js";
 
 const pointerLockOfferMs = 5000;
@@ -1120,6 +1123,17 @@ export default function WebRTCVideo({
   const showPointerLockBanner =
     offersPointerLock && settings.inputLockExplained && !pointerLockOfferEnded;
 
+  const viewport = useVideoViewport({
+    containerRef: fullscreenContainerRef,
+    videoRef: videoElm,
+    active: routerKVMProfile && !isOcrMode,
+    routerKVM: routerKVMProfile,
+    manualControl: manualReady,
+  });
+  useEffect(() => {
+    if (isOcrMode) viewport.reset();
+  }, [isOcrMode, viewport.reset]);
+
   // Conditionally set the filter style so we don't fallback to software rendering if these values are default of 1.0
   const videoStyle = useMemo(() => {
     const style: React.CSSProperties = {};
@@ -1131,6 +1145,11 @@ export default function WebRTCVideo({
       style.height = videoHeight / devicePixelRatio;
       style.maxHeight = "100%";
     }
+    const viewportTransform = viewportTransformStyle(viewport.state);
+    if (viewportTransform.transform) {
+      style.transform = viewportTransform.transform;
+      style.transformOrigin = viewportTransform.transformOrigin;
+    }
     return style;
   }, [
     videoSaturation,
@@ -1140,6 +1159,7 @@ export default function WebRTCVideo({
     videoWidth,
     videoHeight,
     devicePixelRatio,
+    viewport.state,
   ]);
 
   return (
@@ -1226,6 +1246,7 @@ export default function WebRTCVideo({
                         }}
                         scroll={scrollBy}
                       />
+                      <VideoViewport controller={viewport} containerRef={fullscreenContainerRef} />
                       {peerConnection?.connectionState == "connected" && !screen && (
                         <div className="pointer-events-none absolute inset-0 flex animate-appear items-center justify-center">
                           <div ref={overlaysRef} className="relative h-full w-full rounded-md">
