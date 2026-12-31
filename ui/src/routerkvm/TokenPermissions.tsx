@@ -129,7 +129,7 @@ export function TokenPermissions({
           />
         )}
         {!scopes.includes("*") && (
-          <div className="grid justify-items-start gap-2 sm:grid-cols-2">
+          <div className="grid gap-2 sm:grid-cols-2 [&>label]:justify-start">
             {scopeOptions.map(([key, label]) => (
               <CheckboxWithLabel
                 key={key}
@@ -149,7 +149,7 @@ export function TokenPermissions({
           onChange={e => setSlots(e.target.checked ? ["*"] : [])}
         />
         {!slots.includes("*") && (
-          <div className="grid justify-items-start gap-2 sm:grid-cols-2">
+          <div className="grid gap-2 sm:grid-cols-2 [&>label]:justify-start">
             {targets.map(([id, name]) => (
               <CheckboxWithLabel
                 key={id}
