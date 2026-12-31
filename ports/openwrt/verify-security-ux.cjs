@@ -23,6 +23,7 @@ const origin = "https://security.test",
   try {
     for (const width of [1280, 390]) {
       const context = await browser.newContext({
+        reducedMotion: "reduce",
         viewport: { width, height: 844 },
         isMobile: width === 390,
       });
@@ -113,7 +114,9 @@ const origin = "https://security.test",
         if (writes !== 0) throw Error("Rejected permission change applied");
         await p.getByLabel("Current password", { exact: true }).fill("fixture-only");
       }
+      await p.waitForTimeout(300);
       await p.screenshot({
+        animations: "disabled",
         path: path.join(out, (before ? "before" : "after") + "-policy-" + width + ".png"),
       });
       if (!before) {
@@ -128,7 +131,11 @@ const origin = "https://security.test",
           throw Error("Policy changed unexpectedly");
         await p.getByRole("button", { name: "View activity" }).click();
         await p.getByText("login", { exact: true }).first().waitFor();
-        await p.screenshot({ path: path.join(out, "after-events-" + width + ".png") });
+        await p.waitForTimeout(300);
+        await p.screenshot({
+          animations: "disabled",
+          path: path.join(out, "after-events-" + width + ".png"),
+        });
       }
       await p.goto(origin + "/settings/access");
       if (before) {
@@ -137,7 +144,9 @@ const origin = "https://security.test",
         await p.getByRole("button", { name: "Set up authenticator" }).click();
         await p.getByLabel("Current password", { exact: true }).fill("fixture-only");
       }
+      await p.waitForTimeout(300);
       await p.screenshot({
+        animations: "disabled",
         path: path.join(out, (before ? "before" : "after") + "-factor-" + width + ".png"),
       });
       if (!before) {
