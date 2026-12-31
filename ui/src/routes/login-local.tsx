@@ -32,7 +32,7 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
 
   try {
     const response = await api.POST(`${DEVICE_API}/auth/login-local`, {
-      password,
+      password, ...(formData.get("factor") ? {factor:formData.get("factor")} : {}),
     });
 
     if (response.ok) {
@@ -49,6 +49,10 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
       const minutes = Math.ceil(retryAfter / 60);
       return { error: m.local_auth_error_rate_limited({ minutes: minutes.toString() }) };
     } else {
+      if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" && response.status===401) {
+        const denied = await response.json().catch(()=>({}));
+        if (denied.code==="factor_required") return {error:"Enter your authenticator code or an unused recovery code.",factorRequired:true};
+      }
       return { error: m.invalid_password() };
     }
   } catch (error) {
@@ -59,7 +63,7 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
 
 export default function LoginLocalRoute() {
   const { sku } = useLoaderData() as DeviceStatus;
-  const actionData = useActionData() as { error?: string } | undefined;
+  const actionData = useActionData() as { error?: string; factorRequired?: boolean } | undefined;
   const [showPassword, setShowPassword] = useState(false);
   const [searchParams] = useSearchParams();
   const sessionExpired = searchParams.get("reason") === "session_expired";
@@ -109,6 +113,7 @@ export default function LoginLocalRoute() {
               </div>
             }
           />
+          {import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" && <details open={actionData?.factorRequired||undefined}><summary>Authenticator or recovery code</summary><InputFieldWithLabel label="Code (if two-factor authentication is enabled)" name="factor" type="text" autoComplete="one-time-code" maxLength={64} size="LG" /></details>}
           <Button
             size="LG"
             theme="primary"

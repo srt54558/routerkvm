@@ -37,6 +37,7 @@ export interface AgentAddress {
 }
 
 export interface AgentToken {
+ scopes?:string[]; slots?:string[];
   id: string;
   name: string;
   role: AgentRole;
@@ -58,6 +59,7 @@ interface AgentAccessSettingsProps {
     role: AgentRole,
     client: AgentClientId,
     expiresInDays: number | null,
+    verifyPassword?:string,
   ) => Promise<{ id: string; secret: string } | null>;
   readonly onRevoke: (id: string) => void;
 }
@@ -184,7 +186,7 @@ function addressLabels(addresses: AgentAddress[]) {
   );
 }
 
-const capabilities = routerKVMProfile ? ["See the original screen capture"] : [
+const capabilities = routerKVMProfile ? ["View selected screens", "Input when a bridge is paired", "Change supported app settings", "Manage configured targets and integrations"] : [
   "See the screen",
   "Type and click",
   "Power on, off and reset",
@@ -450,6 +452,7 @@ function ConnectFlow({
     step === number ? "current" : step > number ? "done" : "upcoming";
 
   const [creating, setCreating] = useState(false);
+  const [verifyPassword,setVerifyPassword]=useState("");
   const createStarted = useRef(false);
   const reopen = (number: number) => (connection || creating ? undefined : () => setStep(number));
   const create = async () => {
@@ -461,8 +464,9 @@ function ConnectFlow({
       tokenName,
       role,
       client.id,
-      expires === "never" ? null : Number(expires),
+      expires === "never" ? null : Number(expires), verifyPassword,
     );
+    setVerifyPassword("");
     createStarted.current = false;
     setCreating(false);
     if (!created) return;
@@ -606,7 +610,7 @@ function ConnectFlow({
         summary={selectedRole?.title}
       >
         <div className="space-y-2">
-          {roles.filter(option => !routerKVMProfile || option.value === "view").map(option => (
+          {roles.map(option => (
             <button
               key={option.value}
               type="button"
@@ -631,9 +635,9 @@ function ConnectFlow({
                     </span>
                   )}
                 </div>
-                <p className="mt-0.5 text-xs text-ink-muted">{option.effect}</p>
+                <p className="mt-0.5 text-xs text-ink-muted">{routerKVMProfile ? ({view:"Default target: screen and status only.",control:"Default target: view and input, only when hardware is paired.",admin:"Full app access on every target, including future targets. Not router administration."}[option.value]) : option.effect}</p>
                 <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
-                  {capabilities.slice(0, option.allowed).map(capability => (
+                  {capabilities.slice(0, routerKVMProfile && option.value==="control" ? 2 : option.allowed).map(capability => (
                     <li key={capability} className="flex items-center gap-x-1 text-xs text-ink">
                       <CheckIcon weight="bold" className="h-3 w-3 shrink-0 text-green-600" />
                       {capability}
@@ -659,7 +663,7 @@ function ConnectFlow({
               theme="primary"
               text="Create token"
               loading={creating}
-              disabled={!name.trim()}
+              disabled={!name.trim() || (routerKVMProfile && role!=="view" && !verifyPassword)}
               onClick={() => void create()}
             />
             {back}
@@ -701,7 +705,7 @@ function ConnectFlow({
             />
           </div>
           <div className="text-xs text-ink-muted">
-            The name shows on the screen while the token is in use.
+            {routerKVMProfile&&role!=="view"&&<label>Confirm your password <input type="password" autoComplete="current-password" value={verifyPassword} onChange={e=>setVerifyPassword(e.target.value)}/></label>} The name shows on the screen while the token is in use.
           </div>
         </div>
       </Step>
@@ -808,7 +812,7 @@ export default function AgentAccessSettings({
     <>
       <SettingsPageHeader
         title="Agents and API"
-        description={routerKVMProfile ? "Allow read-only screenshots and status queries with a scoped token." : "Let an AI agent or your own code see and operate the connected computer."}
+        description={routerKVMProfile ? "Control what each agent may view or change. Existing view tokens keep their original permissions." : "Let an AI agent or your own code see and operate the connected computer."}
       />
 
       <SettingsSection>

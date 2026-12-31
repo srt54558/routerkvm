@@ -1,3 +1,4 @@
+import {SecondFactorSettings} from "@/routerkvm/LocalSecurity";
 import { routerKVMProfile } from "@/routerkvm/transport";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useLoaderData, type LoaderFunction } from "react-router";
@@ -353,6 +354,7 @@ export default function SettingsAccessIndexRoute() {
         )}
       </SettingsSection>
 
+      {routerKVMProfile && <SecondFactorSettings/>}
       {routerKVMProfile && <SettingsSection><SettingsItem title={m.access_https_mode_title()} description={<>
         HTTPS is required. Certificate changes are managed by the app owner, not through this page.
         {leaf && <span className="block break-all">Certificate: {leaf.mode} · expires {new Date(leaf.notAfter).toISOString().slice(0,10)}<br/>SHA-256: {leaf.fingerprintSHA256}</span>}

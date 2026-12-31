@@ -31,6 +31,8 @@ func (r APIRole) allows(need APIRole) bool {
 }
 
 type APIToken struct {
+	Scopes     []string   `json:"scopes,omitempty"`
+	Slots      []string   `json:"slots,omitempty"`
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
 	Role       APIRole    `json:"role"`
@@ -46,6 +48,8 @@ type APIAccessConfig struct {
 }
 
 type APITokenInfo struct {
+	Scopes     []string   `json:"scopes,omitempty"`
+	Slots      []string   `json:"slots,omitempty"`
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
 	Role       APIRole    `json:"role"`
@@ -119,7 +123,7 @@ func rpcGetAPIAccess() APIAccessState {
 		Tokens:        make([]APITokenInfo, 0, len(config.APIAccess.Tokens)),
 	}
 	for _, token := range config.APIAccess.Tokens {
-		info := APITokenInfo{
+		info := APITokenInfo{Scopes: token.Scopes, Slots: token.Slots,
 			ID:         token.ID,
 			Name:       token.Name,
 			Role:       token.Role,
@@ -152,6 +156,9 @@ func rpcSetAPIAccessEnabled(enabled bool) error {
 }
 
 func rpcCreateAPIToken(name string, role string, client string, expiresInDays int) (*APITokenCreated, error) {
+	return createTokenWithPolicy(name, role, client, expiresInDays, nil, nil)
+}
+func createTokenWithPolicy(name, role, client string, expiresInDays int, scopes, slots []string) (*APITokenCreated, error) {
 	ensureConfigLoaded()
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > apiTokenNameMaxLength {
@@ -178,7 +185,7 @@ func rpcCreateAPIToken(name string, role string, client string, expiresInDays in
 	secret = apiTokenPrefix + secret
 
 	now := apiNow().UTC()
-	token := APIToken{
+	token := APIToken{Scopes: scopes, Slots: slots,
 		ID:     id,
 		Name:   name,
 		Role:   APIRole(role),

@@ -24,6 +24,8 @@ import (
 )
 
 type Config struct {
+	PauseInput           bool              `json:"pause_agent_input,omitempty"`
+	Factor               factorState       `json:"local_factor,omitzero"`
 	WakeOnLanDevices     []WakeOnLanDevice `json:"wake_on_lan_devices,omitempty"`
 	DefaultLogLevel      string            `json:"app_log_level,omitempty"`
 	APIAccess            APIAccessConfig   `json:"api_access,omitempty"`
@@ -46,6 +48,10 @@ var (
 )
 
 type OpenWrtOptions struct {
+	PersonControlsInput func() bool // true while a browser owns target input
+
+	ReleaseAPIInput func(string) // release one token's owned input, empty means all
+
 	VNCRPC                  func(string, map[string]any) (any, error)
 	VideoState              func() any
 	TLSInfo                 *OpenWrtTLSInfo
@@ -152,6 +158,10 @@ func Main(opts OpenWrtOptions) (*OpenWrtConsole, error) {
 	apiLastUsed = map[string]time.Time{}
 	if err := checkStoredTokens(c.APIAccess.Tokens); err != nil {
 		return nil, err
+	}
+	resetSecondFactorRuntime()
+	if e := validateFactor(c.Factor); e != nil {
+		return nil, e
 	}
 	localAuthLastActivity.Store(0)
 	expiredLocalAuthToken = ""

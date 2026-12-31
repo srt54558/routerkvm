@@ -1,3 +1,4 @@
+import { TokenPolicyEditor,CommandAuditPanel } from "@/routerkvm/LocalSecurity";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { routerKVMProfile } from "@/routerkvm/transport";
@@ -19,6 +20,7 @@ interface ApiAccessState {
     id: string;
     name: string;
     role: AgentRole;
+    scopes?:string[];slots?:string[];
     client: AgentClientId;
     lastUsedAt: string | null;
     expiresAt: string | null;
@@ -166,7 +168,7 @@ export default function AgentAccessSection() {
       (access?.tokens ?? []).map(token => ({
         id: token.id,
         name: token.name,
-        role: token.role,
+        role: token.role,scopes:token.scopes,slots:token.slots,
         client: token.client,
         lastUsedAt: date(token.lastUsedAt),
         expiresAt: date(token.expiresAt),
@@ -177,7 +179,7 @@ export default function AgentAccessSection() {
   if (!access || addresses.length === 0) return null;
 
   return (
-    <AgentAccessSettings
+    <><AgentAccessSettings
       enabled={access.enabled}
       tokens={tokens}
       addresses={addresses}
@@ -185,13 +187,14 @@ export default function AgentAccessSection() {
       hostname={hostname}
       throughCloud={!isOnDevice}
       onEnabledChange={enabled => void change("setApiAccessEnabled", { enabled })}
-      onCreate={async (name, role, client, expiresInDays) => {
+      onCreate={async (name, role, client, expiresInDays, verifyPassword) => {
         try {
           const created = await rpc<{ id: string; token: string }>("createApiToken", {
             name,
             role,
             client,
             expiresInDays: expiresInDays ?? 0,
+            ...(routerKVMProfile && role!=="view" ? {password:verifyPassword,scopes:role==="admin"?["*"]:["view","input"],slots:role==="admin"?["*"]:["default"]}:{}),
           });
           await refresh();
           return { id: created.id, secret: created.token };
@@ -201,6 +204,6 @@ export default function AgentAccessSection() {
         }
       }}
       onRevoke={id => void change("revokeApiToken", { id })}
-    />
+    />{routerKVMProfile&&<><TokenPolicyEditor tokens={tokens} refresh={()=>void refresh()}/><CommandAuditPanel/></>}</>
   );
 }

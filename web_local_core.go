@@ -10,6 +10,7 @@ import (
 )
 
 type LoginRequest struct {
+	Factor   string `json:"factor,omitempty"`
 	Password string `json:"password"`
 }
 
@@ -54,6 +55,9 @@ func handleLogin(c *gin.Context) {
 		return
 	}
 
+	if !platformSecondFactor(c, req.Factor) {
+		return
+	}
 	token := uuid.New().String()
 	setLocalAuthToken(token)
 
@@ -65,6 +69,7 @@ func handleLogin(c *gin.Context) {
 	// Set the cookie
 	setLocalAuthCookie(c, token)
 
+	platformSessionEvent("login")
 	c.JSON(http.StatusOK, gin.H{"message": "Login successful"})
 }
 
@@ -77,6 +82,7 @@ func handleLogout(c *gin.Context) {
 
 	// Clear the auth cookie
 	setLocalAuthCookie(c, "")
+	platformSessionEvent("logout")
 	c.JSON(http.StatusOK, gin.H{"message": "Logout successful"})
 }
 

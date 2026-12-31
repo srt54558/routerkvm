@@ -71,7 +71,7 @@ func automationPath(p string) bool {
 	return p == "/api/rpc" || p == "/api/mcp" || p == "/api/screenshot"
 }
 func (a *app) initReadAPI() {
-	s := kvm.OpenWrtReadAPI{Snapshot: a.h.snapshotJPEG, VideoState: func() any { return a.h.videoState() }}
+	s := kvm.OpenWrtReadAPI{Actions: a.automationActions(), Snapshot: a.h.snapshotJPEG, VideoState: func() any { return a.h.videoState() }}
 	a.automation = s.Handler()
 }
 
