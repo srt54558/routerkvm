@@ -55,5 +55,10 @@ func (a *app) automationActions() map[string]kvm.OpenWrtAction {
 			return h.modeState(true), nil
 		}},
 	}
+	for name, m := range a.reviewedMethods() {
+		res[name] = kvm.OpenWrtAction{Scope: "input", Tool: m.Tool, Description: m.Description, Schema: m.Schema, Available: m.Available, Run: func(ctx context.Context, actor kvm.OpenWrtActor, p map[string]any) (any, error) {
+			return m.Run(ctx, actor.TokenID, actor.SlotID, p, actor.Check)
+		}}
+	}
 	return res
 }

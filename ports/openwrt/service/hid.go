@@ -84,6 +84,8 @@ func (a *app) hidHTTP(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	defer ws.CloseNow()
+	a.manualOwners.Add(1)
+	defer a.manualOwners.Add(-1)
 	ws.SetReadLimit(10)
 	for {
 		ctx, cancel := context.WithTimeout(r.Context(), 1800*time.Millisecond)

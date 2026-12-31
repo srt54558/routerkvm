@@ -22,10 +22,12 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 type app struct {
+	manualOwners   atomic.Int32
 	targets        *targets.Store
 	targetRuntime  registryRuntime
 	review         hidReviewState
@@ -60,6 +62,9 @@ func newApp(h *hub, dir, host, cidr string, opts kvm.OpenWrtOptions) (*app, erro
 	diag := new(diagState)
 	opts.AppTestLog = diag.testMarker
 	opts.VideoState = func() any { return h.videoState() }
+	a := new(app)
+	opts.PersonControlsInput = func() bool { return a.manualOwners.Load() > 0 }
+	opts.ReleaseAPIInput = a.releaseReviewedInput
 	core, e := kvm.Main(opts)
 	if e != nil {
 		return nil, e
@@ -74,7 +79,7 @@ func newApp(h *hub, dir, host, cidr string, opts kvm.OpenWrtOptions) (*app, erro
 		csp += " 'sha256-" + base64.StdEncoding.EncodeToString(sh[:]) + "'"
 	}
 	csp += "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' wss://" + host + "; worker-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
-	a := &app{apiLog: diag, h: h, dir: dir, host: host, csp: csp, lan: p, core: core, leases: map[string]*lease{}}
+	*a = app{apiLog: diag, h: h, dir: dir, host: host, csp: csp, lan: p, core: core, leases: map[string]*lease{}}
 	stateDir := ""
 	if opts.ConfigPath != "" {
 		stateDir = filepath.Dir(opts.ConfigPath)
@@ -97,6 +102,22 @@ func newApp(h *hub, dir, host, cidr string, opts kvm.OpenWrtOptions) (*app, erro
 		}
 		x := hidbridge.Binding{Path: b.Path, Interface: b.Interface, VIDPID: b.VIDPID, Serial: b.Serial}
 		return x, x.Valid()
+	}
+	a.hidScene = func(slot, monitor string) (hidScene, bool) {
+		epoch := a.targets.Snapshot().Revision
+		b, ok := a.hidBinding(slot)
+		if !ok {
+			return hidScene{}, false
+		}
+		h, e := a.hubFor(slot, monitor)
+		if e != nil {
+			return hidScene{}, false
+		}
+		m := h.modeState(false).Active
+		if m == nil || m.Width < 1 || m.Height < 1 || epoch != a.targets.Snapshot().Revision {
+			return hidScene{}, false
+		}
+		return hidScene{Binding: b, Generation: epoch, Width: m.Width, Height: m.Height}, true
 	}
 	a.initReadAPI()
 	return a, nil
@@ -195,7 +216,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.targetHTTP(w, r) {
 		return
 	}
-	if a.hidReviewHTTP(w,r) || a.hidHTTP(w, r) || a.captureHTTP(w, r) || a.readAutomation(w, r) {
+	if a.hidReviewHTTP(w, r) || a.hidHTTP(w, r) || a.captureHTTP(w, r) || a.readAutomation(w, r) {
 		return
 	}
 	switch p {
