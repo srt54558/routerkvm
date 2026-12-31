@@ -117,7 +117,12 @@ func newApp(h *hub, dir, host, cidr string, opts kvm.OpenWrtOptions) (*app, erro
 		if m == nil || m.Width < 1 || m.Height < 1 || epoch != a.targets.Snapshot().Revision {
 			return hidScene{}, false
 		}
-		return hidScene{Binding: b, Generation: epoch, Width: m.Width, Height: m.Height}, true
+		p, ok := a.targets.Get(slot)
+		if !ok {
+			return hidScene{}, false
+		}
+		absolute := p.SingleScreenPointer && len(p.Monitors) == 1 && p.Monitors[0].ID == "primary" && monitor == "primary"
+		return hidScene{Binding: b, Generation: epoch, Width: m.Width, Height: m.Height, Absolute: absolute}, true
 	}
 	a.initReadAPI()
 	return a, nil

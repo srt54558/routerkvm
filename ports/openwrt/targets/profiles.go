@@ -29,13 +29,14 @@ type Monitor struct {
 	Capture Binding `json:"capture"`
 }
 type Profile struct {
-	Replaces  string    `json:"replaces,omitempty"`
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	WakeMAC   string    `json:"wakeMac,omitempty"`
-	HID       *Binding  `json:"hid,omitempty"`
-	Monitors  []Monitor `json:"monitors"`
-	Temporary bool      `json:"temporary,omitempty"`
+	SingleScreenPointer bool      `json:"singleScreenPointer,omitempty"`
+	Replaces            string    `json:"replaces,omitempty"`
+	ID                  string    `json:"id"`
+	Name                string    `json:"name"`
+	WakeMAC             string    `json:"wakeMac,omitempty"`
+	HID                 *Binding  `json:"hid,omitempty"`
+	Monitors            []Monitor `json:"monitors"`
+	Temporary           bool      `json:"temporary,omitempty"`
 }
 type State struct {
 	Version  int       `json:"version"`
@@ -143,6 +144,9 @@ func validateProjection(s State, persistent bool) error {
 		return true
 	}
 	for _, p := range s.Profiles {
+		if p.SingleScreenPointer && (len(p.Monitors) != 1 || p.Monitors[0].ID != "primary" || p.HID == nil) {
+			return errors.New("absolute pointer requires one paired primary monitor and a paired bridge")
+		}
 		if !ValidID(p.ID) || ids[p.ID] || !clean(p.Name, 80) || len(p.Monitors) > 8 || (p.ID == "default" && p.Temporary) {
 			return errors.New("invalid target or duplicate ID")
 		}
