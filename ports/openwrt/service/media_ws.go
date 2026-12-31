@@ -91,6 +91,8 @@ func (a *app) videoWS(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-time.After(9 * time.Second):
+			return
 		case frame = <-ch:
 		}
 		width, height, ok := jpegGeometry(frame)

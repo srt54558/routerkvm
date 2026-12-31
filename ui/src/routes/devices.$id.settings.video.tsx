@@ -1,4 +1,5 @@
 import { routerKVMProfile } from "@/routerkvm/transport";
+import FrameHistory from "@/routerkvm/FrameHistory";
 import RouterKVMCaptureModes from "@/routerkvm/RouterKVMCaptureModes";
 import { useCallback, useEffect, useState } from "react";
 
@@ -322,7 +323,7 @@ export default function SettingsVideoRoute() {
         </SettingsItem>
 
         </>}
-        {routerKVMProfile && <RouterKVMCaptureModes />}
+        {routerKVMProfile && <><RouterKVMCaptureModes /><FrameHistory /></>}
         <SettingsItem title={m.video_scaling_title()} description={m.video_scaling_description()}>
           <Select
             size="SM"

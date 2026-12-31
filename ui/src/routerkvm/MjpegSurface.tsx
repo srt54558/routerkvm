@@ -20,11 +20,11 @@ export default function MjpegSurface({style}:{style:CSSProperties}){
   if(!draw||typeof WebSocket==="undefined"||typeof Worker==="undefined"||typeof createImageBitmap!=="function"){setLegacy(true);return}
   let off=false,lease="",ws: WebSocket|undefined,worker:Worker|undefined,id=0,bytes=0,start=performance.now(),frames=0,painted=false;
   const abort=new AbortController();
-  const stop=(v:string)=>{if(v)void fetch("/flint/stop",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:v}),keepalive:true}).catch(()=>{})};
+  const stop=(v:string)=>{if(v)void fetch("/flint/stop"+location.search,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:v}),keepalive:true}).catch(()=>{})};
   const reconnect=()=>{if(!off&&!id)id=window.setTimeout(()=>setRetry(n=>n+1),1200)};
   const fail=()=>{if(off)return;if(new URLSearchParams(location.search).has("slot")||new URLSearchParams(location.search).has("monitor"))reconnect();else setLegacy(true)};
   (async()=>{
-   const r=await fetch("/flint/open",{method:"POST"});if(r.status===401){if(!off)void nav("/login-local?reason=session_expired");return}if(!r.ok)throw Error();
+   const r=await fetch("/flint/open"+location.search,{method:"POST"});if(r.status===401){if(!off)void nav("/login-local?reason=session_expired");return}if(!r.ok)throw Error();
    const {id:token}=await r.json();if(off){stop(token);return}lease=token;
    worker=new Worker(new URL("./jpeg.worker.ts",import.meta.url),{type:"module"});worker.onerror=fail;
    const sourceQuery=new URLSearchParams(location.search);sourceQuery.set("id",lease);ws=new WebSocket("wss://"+location.host+"/flint/video.ws?"+sourceQuery);ws.binaryType="arraybuffer";

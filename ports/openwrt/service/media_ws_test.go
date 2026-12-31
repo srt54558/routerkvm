@@ -36,3 +36,21 @@ func TestAudioDescriptorHardwareFixture(t *testing.T) {
 		}
 	}
 }
+func TestRecorderBounds(t *testing.T) {
+	b := replayBuffer{}
+	p := make([]byte, 1024*1024)
+	for i := 0; i < 60; i++ {
+		b.put(p, time.Unix(int64(i*2), 0))
+	}
+	if b.size > replayBudget || len(b.frames) != 8 {
+		t.Fatal(b.size, len(b.frames))
+	}
+	b.put(p, time.Unix(500, 0))
+	if len(b.frames) != 1 {
+		t.Fatal("age not evicted")
+	}
+	b.clearLocked()
+	if b.size != 0 || len(b.frames) != 0 {
+		t.Fatal("not cleared")
+	}
+}

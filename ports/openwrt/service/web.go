@@ -28,6 +28,7 @@ type app struct {
 	targets        *targets.Store
 	targetRuntime  registryRuntime
 	hidBinding     func(string) (hidbridge.Binding, bool)
+	replay         replayBuffer
 	diag           diagnostics
 	automation     http.Handler
 	apiLog         *diagState
@@ -115,6 +116,10 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := r.URL.Path
+	if p == "/flint/replay" {
+		a.replayHTTP(w, r)
+		return
+	}
 	if p == "/flint/audio.ws" {
 		a.audioWS(w, r)
 		return
