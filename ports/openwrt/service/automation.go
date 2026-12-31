@@ -101,8 +101,22 @@ func (a *app) apiSnapshot(ctx context.Context, slot string) ([]byte, error) {
 	}
 	return data, nil
 }
+func (a *app) apiEligibleTarget(slot string) bool {
+	if a.targets == nil {
+		return false
+	}
+	p, ok := a.targets.Get(slot)
+	if !ok {
+		return false
+	}
+	if slot == "default" && len(p.Monitors) == 0 {
+		_, e := a.hubFor(slot, "primary")
+		return e == nil
+	}
+	return len(p.Monitors) > 0
+}
 func (a *app) initReadAPI() {
-	s := kvm.OpenWrtReadAPI{Actions: a.automationActions(), SnapshotFor: a.apiSnapshot}
+	s := kvm.OpenWrtReadAPI{Actions: a.automationActions(), TargetAvailable: a.apiEligibleTarget, SnapshotFor: a.apiSnapshot}
 	a.automation = s.Handler()
 }
 
