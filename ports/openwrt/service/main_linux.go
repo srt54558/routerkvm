@@ -308,6 +308,18 @@ func capture(c *net.UnixConn) {
 		signalErr(c, 4)
 		return
 	}
+	// Bus/dev numbers are ephemeral. Confirm the selected topology again with the
+	// descriptor open; never hand a recycled number for another card to the helper.
+	var now captureDevice
+	if binding.Path == "" {
+		now, e = findCaptureDevice()
+	} else {
+		now, e = findCaptureBinding(binding)
+	}
+	if e != nil || now.sysfs != d.sysfs || now.path != d.path || now.config != d.config {
+		signalErr(c, 1)
+		return
+	}
 	// Close the capture immediately when the only privileged local consumer leaves.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

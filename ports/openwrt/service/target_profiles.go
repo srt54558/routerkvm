@@ -39,6 +39,10 @@ func (a *app) initTargets(dir string) error {
 	return nil
 }
 func (a *app) applyDefault(s targets.State) {
+	if s.Suspended("default") {
+		a.h.disabled = true
+		return
+	}
 	var binding targets.Binding
 	explicit := false
 	for _, p := range s.Profiles {

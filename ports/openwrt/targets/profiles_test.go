@@ -100,3 +100,29 @@ func TestBindingMustStayOnSameHostController(t *testing.T) {
 		t.Fatal("different root hub speed domain accepted")
 	}
 }
+func TestTemporaryOverrideDoesNotLeakInputOrWoL(t *testing.T) {
+	s, _ := Open(filepath.Join(t.TempDir(), "targets.json"))
+	ps := s.Snapshot().Profiles
+	ps[0].WakeMAC = "02:00:00:00:00:01"
+	ps[0].Monitors = []Monitor{{"primary", "Office", capAt("1-1")}}
+	ps = append(ps, Profile{ID: "visitor", Name: "Visitor", Temporary: true, Replaces: "default", Monitors: ps[0].Monitors})
+	if e := s.Replace(1, ps); e != nil {
+		t.Fatal(e)
+	}
+	if _, ok := s.Get("default"); ok {
+		t.Fatal("parked target still routable")
+	}
+	if p, ok := s.Get("visitor"); !ok || p.WakeMAC != "" {
+		t.Fatal("temporary inherited power identity")
+	}
+	r, e := Open(s.file)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if p, ok := r.Get("default"); !ok || p.WakeMAC != ps[0].WakeMAC {
+		t.Fatal("permanent profile lost")
+	}
+	if _, ok := r.Get("visitor"); ok {
+		t.Fatal("temporary profile resurrected")
+	}
+}

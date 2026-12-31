@@ -29,6 +29,7 @@ type Monitor struct {
 	Capture Binding `json:"capture"`
 }
 type Profile struct {
+	Replaces  string    `json:"replaces,omitempty"`
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
 	WakeMAC   string    `json:"wakeMac,omitempty"`
@@ -95,7 +96,37 @@ func copyState(s State) State {
 	}
 	return t
 }
+func (s State) Suspended(id string) bool {
+	for _, p := range s.Profiles {
+		if p.Temporary && p.Replaces == id {
+			return true
+		}
+	}
+	return false
+}
 func validate(s State) error {
+	permanent := map[string]bool{}
+	covered := map[string]bool{}
+	for _, p := range s.Profiles {
+		if !p.Temporary {
+			permanent[p.ID] = true
+		}
+	}
+	for _, p := range s.Profiles {
+		if p.Replaces != "" {
+			if !p.Temporary || !permanent[p.Replaces] || covered[p.Replaces] {
+				return errors.New("temporary override must identify exactly one persistent target")
+			}
+			covered[p.Replaces] = true
+		}
+	}
+	// Both the active projection and the permanent rollback projection must be unambiguous.
+	if err := validateProjection(s, false); err != nil {
+		return err
+	}
+	return validateProjection(s, true)
+}
+func validateProjection(s State, persistent bool) error {
 	if s.Version != 1 || s.Revision == 0 || len(s.Profiles) == 0 || len(s.Profiles) > 16 {
 		return errors.New("invalid registry version, revision or number of targets")
 	}
@@ -122,12 +153,13 @@ func validate(s State) error {
 				return errors.New("invalid unicast wake MAC")
 			}
 		}
-		if p.HID != nil && !bind(*p.HID, p.ID) {
+		active := (!persistent && !s.Suspended(p.ID)) || (persistent && !p.Temporary)
+		if p.HID != nil && (!p.HID.Valid() || (active && !bind(*p.HID, p.ID))) {
 			return errors.New("invalid or already assigned HID port")
 		}
 		mids := map[string]bool{}
 		for _, m := range p.Monitors {
-			if !ValidID(m.ID) || mids[m.ID] || !clean(m.Name, 80) || !bind(m.Capture, p.ID) {
+			if !ValidID(m.ID) || mids[m.ID] || !clean(m.Name, 80) || (!m.Capture.Valid() || (active && !bind(m.Capture, p.ID))) {
 				return errors.New("invalid monitor or port already assigned")
 			}
 			mids[m.ID] = true
@@ -172,7 +204,11 @@ func Open(file string) (*Store, error) {
 }
 func (s *Store) Snapshot() State { s.mu.RLock(); defer s.mu.RUnlock(); return copyState(s.state) }
 func (s *Store) Get(id string) (Profile, bool) {
-	for _, p := range s.Snapshot().Profiles {
+	state := s.Snapshot()
+	if state.Suspended(id) {
+		return Profile{}, false
+	}
+	for _, p := range state.Profiles {
 		if p.ID == id {
 			return p, true
 		}
