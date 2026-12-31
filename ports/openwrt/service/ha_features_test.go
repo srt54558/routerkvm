@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	kvm "github.com/jetkvm/kvm"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -223,5 +224,46 @@ func TestHAOptionalCameraAndSnapshotDiscoveryLoopback(t *testing.T) {
 	stop()
 	if a.h.status().Viewers != 0 {
 		t.Fatal("capture not released")
+func TestScopedIntegrationActionsNeverDispatchAgentPower(t *testing.T) {
+	a := fixture(t)
+	a.integration.path = filepath.Join(t.TempDir(), "mqtt.json")
+	a.haMAC = func(s string) string {
+		if s == "pc" {
+			return "02:22:33:44:55:66"
+		}
+		return ""
+	}
+	reg := a.automationActions()
+	for name, scope := range map[string]string{"getHomeIntegrationSettings": "integrations", "setHomeIntegrationSettings": "integrations", "getTargetPresence": "view", "wakeProfileTarget": "power", "requestTargetPower": "power"} {
+		if reg[name].Scope != scope {
+			t.Fatal(name, reg[name].Scope)
+		}
+	}
+	if !reg["setHomeIntegrationSettings"].Global {
+		t.Fatal("broker config must require all targets grant")
+	}
+	denied := kvm.OpenWrtActor{SlotID: "pc", TokenID: "fixture", Check: func() error { return errors.New("revoked") }}
+	x := reg["requestTargetPower"]
+	if x.Available("not-enrolled") {
+		t.Fatal("unknown target available")
+	}
+	if _, e := x.Run(context.Background(), denied, map[string]any{"action": "off"}); e == nil {
+		t.Fatal("revoked")
+	}
+	calls := 0
+	a.power.dispatch = func(context.Context, powerConfig, string, string) error { calls++; return nil }
+	accepted := denied
+	accepted.Check = func() error { return nil }
+	if _, e := x.Run(context.Background(), accepted, map[string]any{"action": "off"}); e != nil {
+		t.Fatal(e)
+	}
+	if calls != 0 || a.power.requests["pc"].action != "off" {
+		t.Fatal("should only prepare human review")
+	}
+	if _, e := x.Run(context.Background(), accepted, map[string]any{"action": "off"}); e == nil {
+		t.Fatal("duplicate pending request")
+	}
+	if _, ok := reg["executeTargetPower"]; ok {
+		t.Fatal("should not expose unattended cut")
 	}
 }

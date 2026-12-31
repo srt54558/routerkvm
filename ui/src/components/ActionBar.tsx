@@ -1,5 +1,5 @@
 import {TargetSwitcher} from "@/routerkvm/TargetSettings";
-import {targetURL} from "@/routerkvm/target-selection";
+import {currentTarget,targetURL} from "@/routerkvm/target-selection";
 import { PauseIcon } from "@phosphor-icons/react/Pause";
 import { PlayIcon } from "@phosphor-icons/react/Play";
 import { GalleryDownloadIcon } from "@solar-icons/react/linear/gallery-download";
@@ -302,6 +302,9 @@ export default function Actionbar({
   const canOcr = useCapability("browser_ocr");
   const canScreenshot = useCapability("screenshots");
   const canWake = useCapability("wake_on_lan");
+ const wakeSlot=routerKVMProfile?currentTarget().slot:"";
+ const [wakeState,setWakeState]=useState("unknown");
+ useEffect(()=>{if(!routerKVMProfile||!wakeSlot)return; let active=true;const c=new AbortController();setWakeState("unknown");const tick=()=>fetch("/routerkvm/integrations/presence?target="+encodeURIComponent(wakeSlot),{signal:c.signal,cache:"no-store"}).then(async r=>{if(r.ok){let v=await r.json();if(active)setWakeState(v.state)}}).catch(()=>{});void tick();const id=setInterval(tick,10000);return()=>{active=false;c.abort();clearInterval(id)}},[wakeSlot]);
   const hasFrame = useRouterKVMTransport(s => s.localFrame && s.status === "streaming" && !s.paused);
   const osServices = useCapability("os_services");
   const guestTerminal = useVideoStore(state => state.guestTerminal) && osServices;
@@ -421,7 +424,7 @@ export default function Actionbar({
       icon: PowerIcon,
       group: "power",
       priority: 6,
-      panel: <WakeOnLanModal />,
+      panel: routerKVMProfile ? <div className="space-y-2 p-4"><p>Wake configured target {wakeSlot}. A missing HDMI signal does not identify a target.</p>{wakeState!=="online"&&<Button text="Send wake packet" size="SM" theme="light" onClick={()=>void fetch("/routerkvm/integrations/wake?target="+encodeURIComponent(wakeSlot),{method:"POST"}).then(async r=>r.ok?toast.success("Wake packet submitted"):toast.error((await r.text()).slice(0,100))).catch(()=>toast.error("Wake request unavailable"))}/>}</div> : <WakeOnLanModal />,
     },
     extensions && {
       id: "extension",
@@ -443,7 +446,7 @@ export default function Actionbar({
   ];
   const left = candidates.filter((action): action is Action =>
     !!action && (!routerKVMProfile || action.id === "screenshot" || (action.id==="keyboard" && manualReady) ||
-      (action.id === "copy" && canOcr) || (action.id === "wake" && canWake)),
+      (action.id === "copy" && canOcr) || (action.id === "wake" && canWake && wakeState!=="online")),
   );
 
   const quiet: Item[] = [

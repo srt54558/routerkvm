@@ -60,5 +60,6 @@ func (a *app) automationActions() map[string]kvm.OpenWrtAction {
 			return m.Run(ctx, actor.TokenID, actor.SlotID, p, actor.Check)
 		}}
 	}
+	a.registerIntegrationActions(res)
 	return res
 }

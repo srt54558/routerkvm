@@ -38,6 +38,7 @@ type powerApproval struct {
 	target, action string
 }
 type powerService struct {
+	requests map[string]powerRequest
 	mu       sync.Mutex
 	pending  map[string]powerApproval
 	dispatch func(context.Context, powerConfig, string, string) error
@@ -154,7 +155,11 @@ func (a *app) powerHTTP(w http.ResponseWriter, r *http.Request) {
 	if op == "config" && r.Method == "GET" {
 		has := c.Token != ""
 		c.Token = ""
-		j(w, 200, map[string]any{"config": c, "hasToken": has})
+		var pending any
+		if q, ok := a.power.requests[slot]; ok && time.Now().Before(q.expires) && a.haMAC(slot) == q.mac {
+			pending = map[string]string{"action": q.action, "from": "scoped API token", "expires": q.expires.UTC().Format(time.RFC3339)}
+		}
+		j(w, 200, map[string]any{"config": c, "hasToken": has, "pendingAgentRequest": pending})
 		return
 	}
 	if r.Method != "POST" {
@@ -190,6 +195,7 @@ func (a *app) powerHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		clear(a.power.pending)
+		delete(a.power.requests, slot)
 		j(w, 200, map[string]bool{"saved": true})
 		return
 	}
@@ -237,6 +243,7 @@ func (a *app) powerHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "confirmation invalid", 403)
 		return
 	}
+	delete(a.power.requests, slot)
 	if e = a.dispatchPower(r.Context(), c, slot, x.Action); e != nil {
 		http.Error(w, e.Error(), 502)
 		return

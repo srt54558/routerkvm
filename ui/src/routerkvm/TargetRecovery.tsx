@@ -1,3 +1,4 @@
+import {currentTarget} from "@/routerkvm/target-selection";
 import {useEffect,useState} from "react";
 import {Button} from "@components/Button";
 import {SettingsItem} from "@components/SettingsItem";
@@ -5,11 +6,11 @@ import {SettingsSection} from "@components/SettingsSection";
 type C={enabled:boolean;kind:string;endpoint:string;entity:string;token:string;topic:string};
 const blank:C={enabled:false,kind:"homeassistant",endpoint:"",entity:"",token:"",topic:""};
 export function TargetRecovery(){
- const [slot,slotSet]=useState("default"),[c,set]=useState<C>(blank),[open,show]=useState(false),[busy,wait]=useState(false),[msg,note]=useState(""),[presence,seen]=useState("unknown"),[chain,chainSet]=useState(""),[hasToken,remember]=useState(false);
+ const [slot,slotSet]=useState(()=>currentTarget().slot),[c,set]=useState<C>(blank),[open,show]=useState(false),[busy,wait]=useState(false),[msg,note]=useState(""),[presence,seen]=useState("unknown"),[chain,chainSet]=useState(""),[hasToken,remember]=useState(false);
  const url=(op:string)=>"/routerkvm/integrations/"+op+"?target="+encodeURIComponent(slot);
  const post=(op:string,p:unknown)=>fetch(url(op),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});
  useEffect(()=>{if(!open)return;const ac=new AbortController();let alive=true;const get=()=>fetch(url("presence"),{signal:ac.signal,cache:"no-store"}).then(r=>r.ok?r.json():{state:"unknown"}).then(d=>{if(alive)seen(d.state||"unknown")}).catch(()=>{});void get();let timer=setInterval(get,10000);
- fetch(url("power/config"),{signal:ac.signal,cache:"no-store"}).then(async r=>{if(!r.ok)throw Error(await r.text());const v=await r.json();if(alive){set({...blank,...v.config,token:""});remember(!!v.hasToken)}}).catch(e=>{if(alive){set(blank);remember(false);note(String(e))}});return()=>{alive=false;ac.abort();clearInterval(timer)}},[slot,open]);
+ fetch(url("power/config"),{signal:ac.signal,cache:"no-store"}).then(async r=>{if(!r.ok)throw Error(await r.text());const v=await r.json();if(alive){set({...blank,...v.config,token:""});remember(!!v.hasToken);if(v.pendingAgentRequest)note("An API token requested power "+v.pendingAgentRequest.action+". Nothing has been sent. Confirm an action below only if you intend it.")}}).catch(e=>{if(alive){set(blank);remember(false);note(String(e))}});return()=>{alive=false;ac.abort();clearInterval(timer)}},[slot,open]);
  const op=async(f:()=>Promise<void>)=>{wait(true);try{await f()}catch(e){note(String(e))}finally{wait(false)}};
  const doPower=async(action:string)=>{let r=await post("power/prepare",{action});if(!r.ok)throw Error(await r.text());const v=await r.json();const confirm=window.prompt("This acts on the external power switch, not the RouterKVM service. Power off may lose unsaved data. Type: "+v.confirm);if(confirm!==v.confirm){note("Cancelled");return};r=await post("power/execute",{action,challenge:v.challenge,confirm});if(!r.ok)throw Error(await r.text());note("Command submitted; actual power state is unverified.")};
  return <SettingsSection><SettingsItem title="Target recovery" description="Optional external power and iPXE; never changes router DHCP."><Button size="SM" theme="light" text={open?"Close":"Configure"} onClick={()=>show(!open)}/></SettingsItem>{open&&<div className="space-y-3 p-4"><label>Target slot <input value={slot} maxLength={32} disabled={busy} onChange={e=>{slotSet(e.target.value);seen("unknown");set(blank);note("")}}/></label><p>Presence: {presence}. No recent evidence means unknown, not powered off.</p>
