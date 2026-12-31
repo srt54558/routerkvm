@@ -4,6 +4,7 @@ import { PauseIcon } from "@phosphor-icons/react/Pause";
 import { PlayIcon } from "@phosphor-icons/react/Play";
 import { GalleryDownloadIcon } from "@solar-icons/react/linear/gallery-download";
 import toast from "react-hot-toast";
+import {useManualHID} from "@/routerkvm/manual-hid";
 import { routerKVMProfile, useRouterKVMTransport } from "@/routerkvm/transport";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { ClipboardTextIcon } from "@solar-icons/react/linear/clipboard-text";
@@ -278,6 +279,7 @@ export default function Actionbar({
   trail?: ReactNode;
 }) {
   const { navigateTo } = useDeviceUiNavigation();
+  const manualReady=useManualHID(s=>s.state==="control");
   const isVirtualKeyboardEnabled = useHidStore(state => state.isVirtualKeyboardEnabled);
   const setVirtualKeyboardEnabled = useHidStore(state => state.setVirtualKeyboardEnabled);
   const isPhone = usePhoneLayout();
@@ -440,7 +442,7 @@ export default function Actionbar({
     },
   ];
   const left = candidates.filter((action): action is Action =>
-    !!action && (!routerKVMProfile || action.id === "screenshot" ||
+    !!action && (!routerKVMProfile || action.id === "screenshot" || (action.id==="keyboard" && manualReady) ||
       (action.id === "copy" && canOcr) || (action.id === "wake" && canWake)),
   );
 

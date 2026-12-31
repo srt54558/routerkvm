@@ -43,6 +43,10 @@ func Run() {
 	if len(os.Args) != 2 {
 		log.Fatal("expected bootstrap, provision-new-auth, broker, launch, or serve")
 	}
+	if os.Args[1] == "hid-worker" {
+		must(runHIDWorker())
+		return
+	}
 	if os.Args[1] == "bootstrap" {
 		must(bootstrap())
 		return
@@ -229,6 +233,9 @@ func broker() error {
 		return e
 	}
 	if err := startAudioBroker(); err != nil {
+		return err
+	}
+	if err := startHIDSocket(); err != nil {
 		return err
 	}
 	if err := listenUpdates(); err != nil {

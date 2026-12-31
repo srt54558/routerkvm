@@ -4,6 +4,7 @@ package service
 
 import (
 	"crypto/sha256"
+	"github.com/jetkvm/kvm/ports/openwrt/hidbridge"
 
 	"encoding/base64"
 
@@ -26,6 +27,7 @@ import (
 type app struct {
 	targets        *targets.Store
 	targetRuntime  registryRuntime
+	hidBinding     func(string) (hidbridge.Binding, bool)
 	diag           diagnostics
 	automation     http.Handler
 	apiLog         *diagState
@@ -136,7 +138,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.targetHTTP(w, r) {
 		return
 	}
-	if a.captureHTTP(w, r) || a.readAutomation(w, r) {
+	if a.hidHTTP(w, r) || a.captureHTTP(w, r) || a.readAutomation(w, r) {
 		return
 	}
 	switch p {

@@ -1,4 +1,6 @@
 import { routerKVMProfile } from "@/routerkvm/transport";
+import {useManualHID} from "@/routerkvm/manual-hid";
+import ManualInput from "@/routerkvm/ManualInput";
 import MjpegSurface from "@/routerkvm/MjpegSurface";
 import { KeyboardOffIcon } from "@solar-icons/react/linear/keyboard-off";
 import { AnimatePresence, motion } from "framer-motion";
@@ -131,6 +133,7 @@ export default function WebRTCVideo({
 
   // Store hooks
   const settings = useSettingsStore();
+  const manualReady=useManualHID(s=>s.state==="control");
   const mouseMode = useMouseMode();
   const { handleKeyPress, resetKeyboardState, releaseHeldKey, releaseHeldKeys, typeText } =
     useKeyboard();
@@ -1151,8 +1154,8 @@ export default function WebRTCVideo({
             lead={barLead}
             trail={barTrail}
           />
-          <fieldset disabled={peerConnection?.connectionState !== "connected"} className="contents">
-            {!routerKVMProfile && <MacroBar />}
+          <fieldset disabled={!manualReady && peerConnection?.connectionState !== "connected"} className="contents">
+            {(!routerKVMProfile||manualReady) && <MacroBar />}
           </fieldset>
         </div>
       </div>
@@ -1211,6 +1214,7 @@ export default function WebRTCVideo({
                       )}
                       <OcrOverlay />
                       <AgentVideoOverlay />
+                      {routerKVMProfile && !isOcrMode && <ManualInput/>}
                       <VideoTouch
                         video={videoElm}
                         enabled={!routerKVMProfile && mouseMode === "absolute" && !isOcrMode && !watching}
@@ -1291,7 +1295,7 @@ export default function WebRTCVideo({
                       />
                     </div>
                   </div>
-                  {!routerKVMProfile && <VirtualKeyboard />}
+                  {(!routerKVMProfile||manualReady) && <VirtualKeyboard />}
                 </div>
               </div>
             </div>

@@ -1,3 +1,5 @@
+import {playChords,cancelInputSequence} from "@/routerkvm/hid-sequences";
+import {routerKVMProfile} from "@/routerkvm/transport";
 import { useCallback, useRef } from "react";
 
 import {
@@ -222,6 +224,7 @@ export default function useKeyboard() {
           macro.push({ ...MACRO_RESET_KEYBOARD_STATE, delay: step.delay || 100 });
         }
       }
+      if(routerKVMProfile)return playChords(macro);
       return runOnDevice(run => sendKeyboardMacroEventHidRpc(run, macro));
     },
     [runOnDevice, sendKeyboardMacroEventHidRpc],
@@ -269,6 +272,7 @@ export default function useKeyboard() {
   );
 
   const cancelExecuteMacro = useCallback(async () => {
+    if(routerKVMProfile){cancelInputSequence();return}
     cancelOngoingKeyboardMacroHidRpc();
   }, [cancelOngoingKeyboardMacroHidRpc]);
 

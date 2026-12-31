@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { Logger } from "tslog";
 
+import {manualReport,useManualHID} from "@/routerkvm/manual-hid";
+import {routerKVMProfile} from "@/routerkvm/transport";
 import { useRTCStore } from "@hooks/stores";
 
 import {
@@ -169,9 +171,10 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
     rpcHidProtocolVersion,
   } = useRTCStore();
 
+  const manualReady=useManualHID(s=>s.state==="control");
   const rpcHidReady = useMemo(() => {
-    return rpcHidChannel?.readyState === "open" && rpcHidProtocolVersion !== null;
-  }, [rpcHidChannel, rpcHidProtocolVersion]);
+    return routerKVMProfile?manualReady:rpcHidChannel?.readyState === "open" && rpcHidProtocolVersion !== null;
+  }, [rpcHidChannel, rpcHidProtocolVersion,manualReady]);
 
   const rpcHidUnreliableReady = useMemo(() => {
     return rpcHidUnreliableChannel?.readyState === "open" && rpcHidProtocolVersion !== null;
@@ -195,6 +198,7 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
       message: RpcMessage,
       { ignoreHandshakeState, useUnreliableChannel, requireOrdered = true }: sendMessageParams = {},
     ): boolean => {
+      if(routerKVMProfile){if(!manualReady)return false;const p=message.marshal();if(![2,3,4,5,6,9].includes(p[0])||p.length>10)return false;return manualReport(p)}
       if (rpcHidChannel?.readyState !== "open") return false;
       if (!rpcHidReady && !ignoreHandshakeState) return false;
 

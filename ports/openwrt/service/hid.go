@@ -1,0 +1,111 @@
+//go:build jetkvm_openwrt
+
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/coder/websocket"
+	"github.com/jetkvm/kvm/ports/openwrt/hidbridge"
+	"io"
+	"net"
+	"net/http"
+	"time"
+)
+
+const controlPath = "/routerkvm/hid/control"
+
+func (a *app) hidHTTP(w http.ResponseWriter, r *http.Request) bool {
+	if r.URL.Path != controlPath && r.URL.Path != "/routerkvm/hid/adapters" && r.URL.Path != "/routerkvm/hid/status" {
+		return false
+	}
+	if r.Method != "GET" {
+		http.Error(w, "GET required", 405)
+		return true
+	}
+	if !a.authorized(r) {
+		http.Error(w, "Unauthorized", 401)
+		return true
+	}
+	if r.URL.Path == "/routerkvm/hid/status" {
+		paired := false
+		if a.hidBinding != nil {
+			b, ok := a.hidBinding(r.URL.Query().Get("slot"))
+			paired = ok && b.Valid()
+		}
+		j(w, 200, map[string]bool{"paired": paired})
+		return true
+	}
+	if r.URL.Path != controlPath {
+		rows, e := hidbridge.Enumerate("/sys")
+		if e != nil {
+			http.Error(w, "Serial devices unavailable", 503)
+		} else {
+			j(w, 200, rows)
+		}
+		return true
+	}
+	if r.Header.Get("Origin") != "https://"+a.host {
+		http.Error(w, "Forbidden", 403)
+		return true
+	}
+	slot := r.URL.Query().Get("slot")
+	if slot == "" || len(slot) > 80 || a.hidBinding == nil {
+		http.Error(w, "No paired input", 409)
+		return true
+	}
+	binding, ok := a.hidBinding(slot)
+	if !ok || !binding.Valid() {
+		http.Error(w, "No paired input", 409)
+		return true
+	}
+	c, e := net.DialTimeout("unix", "/var/run/routerkvm/hid.sock", time.Second)
+	if e != nil {
+		http.Error(w, "Serial helper unavailable", 503)
+		return true
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+	if json.NewEncoder(c).Encode(binding) != nil || !inputAck(c) {
+		http.Error(w, "Bridge busy, disconnected or not acknowledged", 409)
+		return true
+	}
+	ws, e := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+	if e != nil {
+		return true
+	}
+	defer ws.CloseNow()
+	ws.SetReadLimit(10)
+	for {
+		ctx, cancel := context.WithTimeout(r.Context(), 1800*time.Millisecond)
+		typ, p, e := ws.Read(ctx)
+		cancel()
+		if e != nil || typ != websocket.MessageBinary || len(p) > 10 {
+			return true
+		}
+		now, ok := a.hidBinding(slot)
+		if !ok || now != binding || !a.authorized(r) {
+			return true
+		}
+		// 09 is the upstream held-key keepalive. Translate it to worker heartbeat.
+		if len(p) == 1 && p[0] == 9 {
+			p = nil
+		}
+		_ = c.SetDeadline(time.Now().Add(time.Second))
+		n, e := c.Write(append([]byte{byte(len(p))}, p...))
+		if e != nil || n != len(p)+1 || !inputAck(c) {
+			return true
+		}
+		ctx, cancel = context.WithTimeout(r.Context(), 250*time.Millisecond)
+		e = ws.Write(ctx, websocket.MessageBinary, []byte{0})
+		cancel()
+		if e != nil {
+			return true
+		}
+	}
+}
+func inputAck(r io.Reader) bool {
+	var b [1]byte
+	_, e := io.ReadFull(r, b[:])
+	return e == nil && b[0] == 0
+}
