@@ -548,7 +548,20 @@ export default function TargetSettings() {
                   </>
                 ),
               },
-              { id: "recovery", label: "Recovery", content: <TargetRecovery /> },
+              {
+                id: "recovery",
+                label: "Recovery",
+                content: dirty ? (
+                  <SettingsSection>
+                    <SettingsItem
+                      title="Save profile changes first"
+                      description="Recovery actions are only available for the saved target configuration."
+                    />
+                  </SettingsSection>
+                ) : (
+                  <TargetRecovery key={p.id} slot={p.id} name={p.name} />
+                ),
+              },
               {
                 id: "preview",
                 label: "Preview",

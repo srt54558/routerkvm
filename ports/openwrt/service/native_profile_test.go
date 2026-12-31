@@ -45,7 +45,7 @@ func TestUpstreamLocalConsoleContract(t *testing.T) {
 	if r.Code != 200 || json.NewDecoder(r.Body).Decode(&dev) != nil || dev["deviceId"] != "test-install" || dev["authMode"] != "password" || dev["loopbackOnly"] != false {
 		t.Fatal(dev)
 	}
-	for _, path := range []string{"/settings", "/settings/general", "/settings/video", "/settings/appearance"} {
+	for _, path := range []string{"/settings", "/settings/general", "/settings/targets", "/settings/mqtt", "/settings/video", "/settings/appearance"} {
 		if w := req(a, "GET", path, "", "", ip, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "test()") {
 			t.Fatal(path, w.Code)
 		}

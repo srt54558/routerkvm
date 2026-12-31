@@ -253,7 +253,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch p {
-	case "/", "/login-local", "/settings", "/settings/general", "/settings/video", "/settings/appearance", "/settings/access", "/settings/developer", "/settings/access/agents", "/settings/access/vnc", "/settings/access/local-auth":
+	case "/", "/login-local", "/settings", "/settings/general", "/settings/targets", "/settings/mqtt", "/settings/video", "/settings/appearance", "/settings/access", "/settings/developer", "/settings/access/agents", "/settings/access/vnc", "/settings/access/local-auth":
 		http.ServeFile(w, r, filepath.Join(a.dir, "index.html"))
 		return
 	case "/flint/status", "/flint/video.mjpeg", "/flint/screenshot.jpg":

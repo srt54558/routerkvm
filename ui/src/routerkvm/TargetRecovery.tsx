@@ -10,9 +10,6 @@ import { SettingsItem } from "@components/SettingsItem";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
 
-import { currentTarget } from "./target-selection";
-import { useTargetChoices } from "./useTargetChoices";
-
 type Config = {
   enabled: boolean;
   kind: string;
@@ -40,9 +37,7 @@ async function ensure(reply: Response) {
   return reply;
 }
 
-export function TargetRecovery() {
-  const [slot, choose] = useState(() => currentTarget().slot);
-  const profiles = useTargetChoices();
+export function TargetRecovery({ slot, name }: { slot: string; name: string }) {
   const [config, set] = useState<Config>(blank),
     [busy, wait] = useState(false),
     [error, note] = useState(""),
@@ -149,23 +144,13 @@ export function TargetRecovery() {
       </div>
     </SettingsItem>
   );
-  const selectOptions = profiles.map(p => ({ value: p.id, label: p.name }));
-  if (!selectOptions.some(o => o.value === slot)) selectOptions.push({ value: slot, label: slot });
   return (
     <>
       <SettingsSection title="Recovery target">
         <SettingsItem
-          title="Computer"
-          description="Recovery actions apply only to the selected target."
-        >
-          <Select
-            size="SM"
-            value={slot}
-            options={selectOptions}
-            disabled={busy || !!confirm || mapping}
-            onChange={choose}
-          />
-        </SettingsItem>
+          title={name}
+          description="Recovery actions apply only to this saved profile."
+        />
         <SettingsItem
           title="Network presence"
           description={
