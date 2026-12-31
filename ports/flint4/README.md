@@ -14,7 +14,7 @@ ports/flint4/package-apk.sh
 Sign from a clean Git revision. The APK, SHA-256 file and public key appear in the sibling Packages directory. Keep the signing private key on the build host. Check the router's architecture with `apk --print-arch`. Verify the checksum and public key against your own trusted build before transferring the APK to /tmp and just its public key to a private /tmp/routerkvm-keys directory on the router. Run as root on the router.
 
 ```sh
-apk --no-network --repositories-file /dev/null --keys-dir /tmp/routerkvm-keys add /tmp/routerkvm_0.5.13-r2_aarch64_cortex-a53.apk
+apk --no-network --repositories-file /dev/null --keys-dir /tmp/routerkvm-keys add /tmp/routerkvm_0.5.13-r3_aarch64_cortex-a53.apk
 /etc/init.d/routerkvm status
 cat /opt/routerkvm/config/first-login.txt
 ```

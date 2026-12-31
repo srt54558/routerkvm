@@ -83,7 +83,7 @@ export default function FlintCaptureModes() {
       title="Capture mode"
       description={
         error ||
-        `${reported} Modes come from the attached card. Changes apply to all viewers and revert if no matching frame arrives.`
+        `${reported} Modes come from the attached card. Changes apply to all viewers and revert if the new stream cannot be confirmed.`
       }
     >
       <Select

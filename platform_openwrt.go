@@ -63,7 +63,7 @@ type OpenWrtConsole struct{ mux *gin.Engine }
 
 // Filled by the native profile build script; local/offline builds stay explicit.
 var ProfileRevision = "development"
-var ProfileAppVersion = "0.5.13+openwrt.r2"
+var ProfileAppVersion = "0.5.13+openwrt.r3"
 var ProfileBaseRevision = "d2d243fe2c07fdb148ef665ff4ed6e732a522f82"
 
 func GetDeviceSKU() string { return profile.SKU }

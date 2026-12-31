@@ -155,6 +155,18 @@ func TestModeSwitchRollbackAndFreshScreenshots(t *testing.T) {
 				starts.Add(1)
 				iv := uint32(10000000 / m.FPS)
 				sendACK(c, iv)
+				if m == b { // Leftover frame from the previous UVC commit.
+					for range 23 {
+						if sendFrame(c, fm[a]) != nil {
+							return
+						}
+					}
+				}
+				if m == bad { // One matching frame does not qualify a mode.
+					if sendFrame(c, testJPEG(t, bad.Width, bad.Height)) != nil {
+						return
+					}
+				}
 				done := make(chan struct{})
 				go func() { var one [1]byte; _, _ = c.Read(one[:]); close(done) }()
 				for {

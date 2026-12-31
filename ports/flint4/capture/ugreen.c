@@ -56,7 +56,11 @@ static int run(char **argv){
 
  for(unsigned i=0;!limit||frames<limit;i++){
   struct {u32 ep,len,timeout;void *data;} b={0x81,part,2000,buf};
-  r=ioc(0xc0185502,&b);if(r<0){if(r==-110)return 7;logn("USB read error ",r);return 8;}
+  r=ioc(0xc0185502,&b);if(r<0){if(r==-110){
+   // During a mode change the adapter can pause for several seconds.
+   // Keep the commit, discard partial data. The broker bounds the wait.
+   continuation=0;n=0;continue;
+  }logn("USB read error ",r);return 8;}
   
   int off=0;
   if(!continuation){

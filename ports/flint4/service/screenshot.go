@@ -21,7 +21,7 @@ func (a *app) screenshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
-	w.Header().Set("Content-Disposition", "attachment; filename=JetKVM.jpg")
+	w.Header().Set("Content-Disposition", "attachment; filename=RouterKVM.jpg")
 	w.Header().Set("Cache-Control", "no-store, no-transform")
 	_, _ = w.Write(b)
 }

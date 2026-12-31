@@ -3,7 +3,7 @@
 # Run after build.sh. The signing key remains on the Mac; no global trust changes.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-repo="$PWD"; out="$repo/.flint-build"; version="${VERSION:-0.5.13-r2}"; arch="${ARCH:-aarch64_cortex-a53}"
+repo="$PWD"; out="$repo/.flint-build"; version="${VERSION:-0.5.13-r3}"; arch="${ARCH:-aarch64_cortex-a53}"
 [[ $arch =~ ^aarch64_[a-z0-9_-]+$ ]]
 apk="${APK_TOOL:-$out/apk/build/src/apk}"
 froot="${FAKEROOT_TOOL:-$out/fakeroot/fakeroot/2.1.4/bin/fakeroot}"

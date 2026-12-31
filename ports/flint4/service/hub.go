@@ -137,12 +137,6 @@ func (h *hub) publish(run uint64, b []byte, interval uint32) {
 	}
 	if h.negotiated == nil {
 		h.negotiated = &negotiatedMode{h.wanted, interval}
-		if h.trial != nil {
-			select {
-			case h.trial <- nil:
-			default:
-			}
-		}
 	}
 	h.frames++
 	h.bytes += uint64(len(b))
@@ -153,6 +147,14 @@ func (h *hub) publish(run uint64, b []byte, interval uint32) {
 		h.measureBytes = h.bytes
 	} else if elapsed := h.last.Sub(h.measureStart); elapsed >= time.Second {
 		h.measuredFPS = float64(h.frames-h.measureFrames) / elapsed.Seconds()
+		// This adapter drains buffered frames and pauses during a UVC commit.
+		// Confirm only a sustained window, never a single queued JPEG.
+		if h.trial != nil && h.frames-h.measureFrames >= 2 && h.measuredFPS >= min(10.0, float64(h.wanted.FPS)*0.6) {
+			select {
+			case h.trial <- nil:
+			default:
+			}
+		}
 		h.measuredBPS = float64(h.bytes-h.measureBytes) * 8 / elapsed.Seconds()
 		h.measureStart = h.last
 		h.measureFrames = h.frames
@@ -208,9 +210,11 @@ func (h *hub) pump(ctx context.Context, run uint64, want CaptureMode) {
 }
 func (h *hub) receive(c net.Conn, run uint64, want CaptureMode) {
 	var interval uint32
+	var mismatched int
+	var started bool
 	for {
 		var l [4]byte
-		_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_ = c.SetReadDeadline(time.Now().Add(7 * time.Second))
 		if _, e := io.ReadFull(c, l[:]); e != nil {
 			h.set(run, "waiting-for-signal")
 			return
@@ -257,9 +261,16 @@ func (h *hub) receive(c net.Conn, run uint64, want CaptureMode) {
 			continue
 		}
 		if w != want.Width || ht != want.Height {
+			// The adapter can drain old-resolution frames immediately after ACK.
+			// Never forward those, and bound the drain for a broken device.
+			mismatched++
+			if !started && mismatched <= 64 {
+				continue
+			}
 			h.set(run, "mode-rejected")
 			return
 		}
+		started = true
 		h.publish(run, b, interval)
 	}
 }

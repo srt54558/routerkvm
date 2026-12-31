@@ -168,7 +168,7 @@ func (h *hub) changeMode(ctx context.Context, want CaptureMode) error {
 	h.wanted = want
 	h.restartLocked()
 	h.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 5500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, 14*time.Second)
 	defer cancel()
 	select {
 	case e = <-trial:
@@ -240,6 +240,8 @@ func (a *app) captureHTTP(w http.ResponseWriter, r *http.Request) bool {
 			j(w, 400, map[string]string{"error": "invalid capture mode"})
 			return true
 		}
+		// Scope the longer response deadline to hardware negotiation only.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(16 * time.Second))
 		if e := a.h.changeMode(r.Context(), m); e != nil {
 			j(w, 409, map[string]string{"error": e.Error()})
 			return true
