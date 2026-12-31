@@ -25,8 +25,9 @@ import (
 // Runs the actual OpenWrt-target Go application, real auth/config and frontend.
 // Only the USB source is synthetic. No router, network service or real user data.
 func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
+	mediaGate := os.Getenv("ROUTERKVM_MEDIA_BROWSER_GATE") == "1"
 	toolsGate := os.Getenv("ROUTERKVM_TOOLS_BROWSER_GATE") == "1"
-	if os.Getenv("ROUTERKVM_BROWSER_GATE") != "1" && !toolsGate {
+	if os.Getenv("ROUTERKVM_BROWSER_GATE") != "1" && !toolsGate && !mediaGate {
 		t.Skip("opt in: requires built device UI and local test browser")
 	}
 	wd, e := os.Getwd()
@@ -100,6 +101,36 @@ func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
 			}(c)
 		}
 	}()
+	if mediaGate {
+		pcmSock, e := net.Listen("unix", filepath.Join(sd, "audio.sock"))
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer pcmSock.Close()
+		go func() {
+			for {
+				c, e := pcmSock.Accept()
+				if e != nil {
+					return
+				}
+				go func(c net.Conn) {
+					defer c.Close()
+					var p [3840]byte // 20ms deterministic stereo sample.
+					for i := 0; i < len(p); i += 4 {
+						binary.LittleEndian.PutUint16(p[i:], uint16(i&1023))
+						binary.LittleEndian.PutUint16(p[i+2:], uint16(i&1023))
+					}
+					for {
+						c.SetWriteDeadline(time.Now().Add(time.Second))
+						if _, e := c.Write(p[:]); e != nil {
+							return
+						}
+						time.Sleep(20 * time.Millisecond)
+					}
+				}(c)
+			}
+		}()
+	}
 	h := newHub(sock)
 	h.wanted = CaptureMode{640, 360, 15}
 	if toolsGate {
@@ -127,6 +158,9 @@ func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	script := "verify-console.cjs"
+	if mediaGate {
+		script = "verify-wss.cjs"
+	}
 	if toolsGate {
 		script = "verify-tools.cjs"
 	}
