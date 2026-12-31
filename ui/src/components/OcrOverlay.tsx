@@ -73,7 +73,12 @@ function getWorker() {
   return workerPromise;
 }
 
-async function performOcr(canvas: HTMLCanvasElement): Promise<string> {
+let ocrQueue:Promise<void> = Promise.resolve();
+export function performOcr(canvas: HTMLCanvasElement): Promise<string> {
+ const result=ocrQueue.then(()=>recognizeCanvas(canvas));
+ ocrQueue=result.then(()=>{},()=>{});return result;
+}
+async function recognizeCanvas(canvas: HTMLCanvasElement): Promise<string> {
   const worker = await getWorker();
   const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
 

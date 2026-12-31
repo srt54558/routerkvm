@@ -4,12 +4,14 @@ import {useVideoStore} from "@hooks/stores";
 import {VideoScreen,ScreenHeading} from "@components/VideoScreen";
 import {useRouterKVMTransport} from "./transport";
 import {useRouterKVMOcrImage} from "./ocr-frame";
+import {useCrashWatchLoop} from "./crashWatch";
 import HdmiAudio from "./HdmiAudio";
 import LegacyMjpegSurface from "./LegacyMjpegSurface";
 export default function MjpegSurface({style}:{style:CSSProperties}){
  const ref=useRef<HTMLCanvasElement>(null),nav=useNavigate();
  const paused=useRouterKVMTransport(s=>s.paused),local=useRouterKVMTransport(s=>s.localFrame);
  const [hidden,setHidden]=useState(document.hidden),[legacy,setLegacy]=useState(false),[retry,setRetry]=useState(0);
+ useCrashWatchLoop(!paused&&!hidden);
  useEffect(()=>{const v=()=>setHidden(document.hidden),hide=()=>setHidden(true);document.addEventListener("visibilitychange",v);window.addEventListener("pagehide",hide);window.addEventListener("pageshow",v);return()=>{document.removeEventListener("visibilitychange",v);window.removeEventListener("pagehide",hide);window.removeEventListener("pageshow",v)}},[]);
  useEffect(()=>{
   if(legacy)return;

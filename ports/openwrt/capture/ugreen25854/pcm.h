@@ -19,9 +19,11 @@ static int pcm48(void){
  for(;;){
   struct iso_urb *u=0;if(ioc(0x4008550c,&u)<0)return 8;
   int k=0;while(k<4&&u!=&urbs[k])k++;if(k==4||u->status)return 8;
+  unsigned total=0;
   for(int j=0;j<16;j++){unsigned n=u->desc[j].actual;if(n>192||(n%4))return 8;
-   if(!u->desc[j].status&&n)out(1,pcm[k]+192*j,n);
+   if(!u->desc[j].status&&n){if(total!=192u*(unsigned)j)for(unsigned i=0;i<n;i++)pcm[k][total+i]=pcm[k][192*j+i]; total+=n;}
    u->desc[j].actual=0;u->desc[j].status=0;}
+  if(total)out(1,pcm[k],total); // one write per URB, not one per millisecond
   u->status=0;u->actual=0;u->errors=0;
   if(ioc(0x8038550a,u)<0)return 8;
  }
