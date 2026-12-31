@@ -2,7 +2,7 @@
 
 package main
 
-import flint "github.com/jetkvm/kvm/ports/flint4/service"
+import "github.com/jetkvm/kvm/ports/openwrt/service"
 
 // procd owns process supervision. No appliance child/watchdog or Rockchip daemon.
-func main() { flint.Run() }
+func main() { service.Run() }

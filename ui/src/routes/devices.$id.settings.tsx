@@ -1,5 +1,5 @@
-import { flintProfile } from "@/flint/transport";
-import { flintAllowsSettings } from "@/flint/capabilities";
+import { routerKVMProfile } from "@/routerkvm/transport";
+import { routerKVMAllowsSettings } from "@/routerkvm/capabilities";
 import { ArrowLeftIcon } from "@phosphor-icons/react/ArrowLeft";
 import { CaretLeftIcon } from "@phosphor-icons/react/CaretLeft";
 import { GlobeHemisphereWestIcon } from "@phosphor-icons/react/GlobeHemisphereWest";
@@ -112,9 +112,9 @@ export default function SettingsRoute() {
     [
       {
         to: "general",
-        label: flintProfile ? "RouterKVM" : m.settings_this_jetkvm(),
+        label: routerKVMProfile ? "RouterKVM" : m.settings_this_jetkvm(),
         icon: JetKVMMarkIcon,
-        image: flintProfile ? undefined : DeviceImage,
+        image: routerKVMProfile ? undefined : DeviceImage,
         detail: appVersion ? m.settings_version({ version: appVersion }) : undefined,
         notice: updateAvailable ? m.general_update_available_title() : undefined,
       },
@@ -185,7 +185,7 @@ export default function SettingsRoute() {
       { to: "appearance", label: m.settings_appearance(), icon: AppearanceIcon },
       {
         to: "developer",
-        label: flintProfile ? "Diagnostics" : m.settings_developer(),
+        label: routerKVMProfile ? "Diagnostics" : m.settings_developer(),
         icon: DeveloperIcon,
         openIcon: DeveloperOpenIcon,
       },
@@ -224,8 +224,8 @@ export default function SettingsRoute() {
         </div>
 
         <SettingsSidebar
-          clusters={flintProfile ? clusters.map(group =>
-            group.filter(d => flintAllowsSettings(d.to, offered))
+          clusters={routerKVMProfile ? clusters.map(group =>
+            group.filter(d => routerKVMAllowsSettings(d.to, offered))
           ).filter(group => group.length > 0) : clusters}
           active={provider ? remoteAccess.to : active?.to}
           panels={panels}

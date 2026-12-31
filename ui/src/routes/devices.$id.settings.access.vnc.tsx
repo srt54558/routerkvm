@@ -15,7 +15,7 @@ import { useNetworkStateStore, type VncState, type VncViewer } from "@hooks/stor
 import { useVncState } from "@hooks/useVncState";
 import { m } from "@localizations/messages.js";
 
-const portable = import.meta.env.VITE_FLINT_VIEW_ONLY === "1";
+const portable = import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1";
 const passwordMaxLength = portable ? 72 : 8;
 const portableDescription =
   "View only over an SSH tunnel. Requires a VNC viewer supporting VeNCrypt X509Plain and Tight JPEG. Verify the TLS certificate; use a separate 12–72 character VNC password.";

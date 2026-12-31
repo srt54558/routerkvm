@@ -1,4 +1,4 @@
-import { flintProfile } from "@/flint/transport";
+import { routerKVMProfile } from "@/routerkvm/transport";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useLoaderData, type LoaderFunction } from "react-router";
 
@@ -90,7 +90,7 @@ export default function SettingsAccessIndexRoute() {
 
   const [leaf,setLeaf]=useState<{mode:string;fingerprintSHA256:string;notAfter:string}|null>(null);
   useEffect(()=>{
-    if(!flintProfile)return;
+    if(!routerKVMProfile)return;
     let active=true;
     void send("getTLSState",{},(resp:JsonRpcResponse)=>{
       if(active && !("error" in resp)) setLeaf(resp.result as {mode:string;fingerprintSHA256:string;notAfter:string});
@@ -101,7 +101,7 @@ export default function SettingsAccessIndexRoute() {
   const tls = useCapability("tls");
   const [tlsCert, setTlsCert] = useState<string>("");
   const [tlsKey, setTlsKey] = useState<string>("");
-  const [sessionTimeout, setSessionTimeout] = useState<string>(flintProfile?"":"0");
+  const [sessionTimeout, setSessionTimeout] = useState<string>(routerKVMProfile?"":"0");
   const [hostnames, setHostnames] = useState<string | null>(null);
   const [hostnamesError, setHostnamesError] = useState<string | null>(null);
 
@@ -113,7 +113,7 @@ export default function SettingsAccessIndexRoute() {
   }, [send]);
 
   useEffect(() => {
-    if(flintProfile)return;
+    if(routerKVMProfile)return;
     setIsSavingLocalAccess(false);
     setConfirmLocalAccessOff(false);
     const eventsBefore = localAccessEvents.current;
@@ -144,7 +144,7 @@ export default function SettingsAccessIndexRoute() {
 
   const hostnamesRead = useRef(0);
   useEffect(() => {
-    if(flintProfile)return;
+    if(routerKVMProfile)return;
     const read = ++hostnamesRead.current;
     setHostnames(null);
     send("getExtraHostnames", {}, (resp: JsonRpcResponse) => {
@@ -298,7 +298,7 @@ export default function SettingsAccessIndexRoute() {
               : m.access_auth_mode_no_password()
           }
           action={
-            flintProfile ? undefined : loaderData.authMode === "password" ? (
+            routerKVMProfile ? undefined : loaderData.authMode === "password" ? (
               <Button
                 size="SM"
                 theme="light"
@@ -324,7 +324,7 @@ export default function SettingsAccessIndexRoute() {
           <>
             <SettingsItem
               title={m.access_change_password_title()}
-              description={flintProfile ? "Changing the console password signs out other sessions and revokes API tokens and VNC credentials. Your router password stays the same." : m.access_change_password_description()}
+              description={routerKVMProfile ? "Changing the console password signs out other sessions and revokes API tokens and VNC credentials. Your router password stays the same." : m.access_change_password_description()}
               action={
                 <Button
                   size="SM"
@@ -343,21 +343,21 @@ export default function SettingsAccessIndexRoute() {
               <Select
                 size="SM"
                 value={sessionTimeout}
-                disabled={flintProfile && !sessionTimeout}
+                disabled={routerKVMProfile && !sessionTimeout}
                 data-testid="local-session-timeout"
                 onChange={next => handleSessionTimeoutChange(next)}
-                options={sessionTimeoutOptions(sessionTimeout).filter(o=>!flintProfile || (o.value!=="0" && o.value!==""))}
+                options={sessionTimeoutOptions(sessionTimeout).filter(o=>!routerKVMProfile || (o.value!=="0" && o.value!==""))}
               />
             </SettingsItem>
           </>
         )}
       </SettingsSection>
 
-      {flintProfile && <SettingsSection><SettingsItem title={m.access_https_mode_title()} description={<>
+      {routerKVMProfile && <SettingsSection><SettingsItem title={m.access_https_mode_title()} description={<>
         HTTPS is required. Certificate changes are managed by the app owner, not through this page.
         {leaf && <span className="block break-all">Certificate: {leaf.mode} · expires {new Date(leaf.notAfter).toISOString().slice(0,10)}<br/>SHA-256: {leaf.fingerprintSHA256}</span>}
       </>}/></SettingsSection>}
-      {!flintProfile && tls && (
+      {!routerKVMProfile && tls && (
         <SettingsSection>
           <SettingsItem
             title={m.access_https_mode_title()}
@@ -430,7 +430,7 @@ export default function SettingsAccessIndexRoute() {
         </SettingsSection>
       )}
 
-      {!flintProfile && <SettingsSection>
+      {!routerKVMProfile && <SettingsSection>
         <SettingsItem
           title={m.access_extra_hostnames_title()}
           description={m.access_extra_hostnames_description()}

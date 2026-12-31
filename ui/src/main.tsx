@@ -338,7 +338,7 @@ const devRoutes: RouteObject[] = import.meta.env.DEV
     ]
   : [];
 
-if (import.meta.env.VITE_FLINT_VIEW_ONLY === "1") {
+if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
   router = createBrowserRouter([{
     element: <Shell />, HydrateFallback: () => null, errorElement: <ErrorBoundary />,
     children: [

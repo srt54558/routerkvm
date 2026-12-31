@@ -1,5 +1,5 @@
-import { flintProfile } from "@/flint/transport";
-import MjpegSurface from "@/flint/MjpegSurface";
+import { routerKVMProfile } from "@/routerkvm/transport";
+import MjpegSurface from "@/routerkvm/MjpegSurface";
 import { KeyboardOffIcon } from "@solar-icons/react/linear/keyboard-off";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -804,7 +804,7 @@ export default function WebRTCVideo({
   // Setup Keyboard Events
   useEffect(
     function setupKeyboardEvents() {
-      if (flintProfile) return;
+      if (routerKVMProfile) return;
       const abortController = new AbortController();
       const signal = abortController.signal;
 
@@ -1146,13 +1146,13 @@ export default function WebRTCVideo({
       >
         <div className="flex flex-col">
           <Actionbar
-            requestFullscreen={flintProfile ? async () => { await fullscreenContainerRef.current?.requestFullscreen?.(); } : requestFullscreen}
-            disabled={!flintProfile && peerConnection?.connectionState !== "connected"}
+            requestFullscreen={routerKVMProfile ? async () => { await fullscreenContainerRef.current?.requestFullscreen?.(); } : requestFullscreen}
+            disabled={!routerKVMProfile && peerConnection?.connectionState !== "connected"}
             lead={barLead}
             trail={barTrail}
           />
           <fieldset disabled={peerConnection?.connectionState !== "connected"} className="contents">
-            {!flintProfile && <MacroBar />}
+            {!routerKVMProfile && <MacroBar />}
           </fieldset>
         </div>
       </div>
@@ -1168,7 +1168,7 @@ export default function WebRTCVideo({
                       ref={fullscreenContainerRef}
                       className="relative flex h-full w-full items-center justify-center"
                     >
-                      {flintProfile ? <MjpegSurface style={videoStyle}/> : <video
+                      {routerKVMProfile ? <MjpegSurface style={videoStyle}/> : <video
                         ref={videoElm}
                         autoPlay
                         controls={false}
@@ -1213,7 +1213,7 @@ export default function WebRTCVideo({
                       <AgentVideoOverlay />
                       <VideoTouch
                         video={videoElm}
-                        enabled={!flintProfile && mouseMode === "absolute" && !isOcrMode && !watching}
+                        enabled={!routerKVMProfile && mouseMode === "absolute" && !isOcrMode && !watching}
                         send={sample => {
                           cancelPendingPosition.current?.();
                           absMouseMoveHandler(sample);
@@ -1263,7 +1263,7 @@ export default function WebRTCVideo({
                         </div>
                       )}
                       <AnimatePresence>
-                        {!flintProfile && showDiagnosis && (
+                        {!routerKVMProfile && showDiagnosis && (
                           <motion.div
                             ref={diagnosisRef}
                             className="absolute inset-0"
@@ -1291,7 +1291,7 @@ export default function WebRTCVideo({
                       />
                     </div>
                   </div>
-                  {!flintProfile && <VirtualKeyboard />}
+                  {!routerKVMProfile && <VirtualKeyboard />}
                 </div>
               </div>
             </div>

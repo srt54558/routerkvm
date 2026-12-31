@@ -12,7 +12,7 @@ declare const process: {
     JETKVM_PROXY_URL: string;
     JETKVM_DEV_LOCALES?: string;
     USE_SSL: string;
-    VITE_FLINT_VIEW_ONLY?: string;
+    VITE_ROUTERKVM_VIEW_ONLY?: string;
   };
 };
 
@@ -60,7 +60,7 @@ const oneLanguagePerPage: Plugin = {
       const index = readFileSync(resolve(id, "../_index.js"), "utf8");
       const renamed = index.match(/^export \{ \w+ as "\w+" \}/gm) ?? [];
       const source = readFileSync(id, "utf8");
-      const messages = process.env.VITE_FLINT_VIEW_ONLY === "1" ? source.replaceAll("JetKVM", "RouterKVM") : source;
+      const messages = process.env.VITE_ROUTERKVM_VIEW_ONLY === "1" ? source.replaceAll("JetKVM", "RouterKVM") : source;
       return [messages, ...renamed].join("\n");
     }
     if (!id.endsWith("/localization/paraglide/messages.js")) return;
@@ -127,7 +127,7 @@ export default defineConfig(({ mode, command }) => {
     labDevice,
   ];
 
-  if (onDevice && command === "build" && process.env.VITE_FLINT_VIEW_ONLY === "1") {
+  if (onDevice && command === "build" && process.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
     plugins.push({
       name: "flint-offline-ocr",
       transformIndexHtml(html) {
@@ -137,7 +137,7 @@ export default defineConfig(({ mode, command }) => {
           .replace("</head>", '<link rel="icon" href="/static/assets/routerkvm.svg" type="image/svg+xml" /></head>');
       },
       generateBundle() {
-        this.emitFile({ type: "asset", fileName: "assets/routerkvm.svg", source: readFileSync(resolve("src/flint/routerkvm.svg")) });
+        this.emitFile({ type: "asset", fileName: "assets/routerkvm.svg", source: readFileSync(resolve("src/routerkvm/routerkvm.svg")) });
         const files = {
           "worker.min.js": "tesseract.js/dist/worker.min.js",
           "tesseract-core-lstm.wasm.js": "tesseract.js-core/tesseract-core-lstm.wasm.js",

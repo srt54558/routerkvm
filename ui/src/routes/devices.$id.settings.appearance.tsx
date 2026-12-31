@@ -1,4 +1,4 @@
-import { flintProfile } from "@/flint/transport";
+import { routerKVMProfile } from "@/routerkvm/transport";
 import { useMemo, useState } from "react";
 
 import notifications from "@/notifications";
@@ -105,7 +105,7 @@ export default function SettingsAppearanceRoute() {
             ))}
           </RadioThumbs>
         </SettingsItem>
-        {!flintProfile && <SettingsItem
+        {!routerKVMProfile && <SettingsItem
           title={m.appearance_terminal_theme()}
           className="max-[450px]:[&_[role=radiogroup]]:max-w-48"
         >
@@ -121,7 +121,7 @@ export default function SettingsAppearanceRoute() {
             ))}
           </RadioThumbs>
         </SettingsItem>}
-        {!flintProfile && !isPhone && (
+        {!routerKVMProfile && !isPhone && (
           <SettingsItem title={m.virtual_keyboard_header()}>
             <RadioThumbs
               label={m.virtual_keyboard_header()}

@@ -8,12 +8,14 @@ package kvm
 // from the link graph. OpenWrt/procd owns system boot, network and process
 // supervision; this target owns only the application config below.
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -63,8 +65,14 @@ type OpenWrtConsole struct{ mux *gin.Engine }
 
 // Filled by the native profile build script; local/offline builds stay explicit.
 var ProfileRevision = "development"
-var ProfileAppVersion = "0.5.13+openwrt.r3"
-var ProfileBaseRevision = "d2d243fe2c07fdb148ef665ff4ed6e732a522f82"
+
+//go:embed ports/openwrt/VERSION
+var packageVersion string
+
+//go:embed ports/openwrt/UPSTREAM
+var baseRevision string
+var ProfileAppVersion = strings.TrimSpace(packageVersion)
+var ProfileBaseRevision = strings.TrimSpace(baseRevision)
 
 func GetDeviceSKU() string { return profile.SKU }
 func GetDeviceID() string  { return currentIdentity.Load().DeviceID }

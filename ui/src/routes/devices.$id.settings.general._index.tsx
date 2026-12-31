@@ -1,5 +1,6 @@
-import { FlintDisplayName } from "@/flint/DisplayName";
-import { flintProfile } from "@/flint/transport";
+import { Updates } from "@/routerkvm/Updates";
+import { RouterKVMDisplayName } from "@/routerkvm/DisplayName";
+import { routerKVMProfile } from "@/routerkvm/transport";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 
@@ -35,7 +36,7 @@ export default function SettingsGeneralRoute({
   const [rebooting, setRebooting] = useState(false);
 
   useEffect(() => {
-    if (!flintProfile && confirmReboot) setRebootOpen(true);
+    if (!routerKVMProfile && confirmReboot) setRebootOpen(true);
   }, [confirmReboot]);
 
   const reboot = async () => {
@@ -45,7 +46,7 @@ export default function SettingsGeneralRoute({
     setFailsafeMode(false, "");
     navigateTo("/");
   };
-  const [autoUpdate, setAutoUpdate] = useState(!flintProfile);
+  const [autoUpdate, setAutoUpdate] = useState(!routerKVMProfile);
   const [devChannel, setDevChannel] = useState(false);
   const [devChannelPending, setDevChannelPending] = useState(false);
   // Auto-update also updates OS Services on the connected computer.
@@ -53,7 +54,7 @@ export default function SettingsGeneralRoute({
   const removableStorage = useCapability("removable_storage");
   const [confirmFactoryReset, setConfirmFactoryReset] = useState(false);
   useEffect(() => {
-    if (flintProfile) return;
+    if (routerKVMProfile) return;
     send("getAutoUpdateState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) return;
       setAutoUpdate(resp.result as boolean);
@@ -106,12 +107,13 @@ export default function SettingsGeneralRoute({
     });
   };
 
-  if (flintProfile) return (
+  if (routerKVMProfile) return (
     <>
-      <SettingsPageHeader title="RouterKVM" description="Local HDMI console for GL.iNet routers" />
-      <FlintDisplayName />
+      <SettingsPageHeader title="RouterKVM" description="Local HDMI console for OpenWrt routers" />
+      <RouterKVMDisplayName />
       <SettingsSection>
         <SettingsItem title="Application" description="OpenWrt native build">{appVersion}</SettingsItem>
+        <Updates />
         <SettingsItem title="Router software">{systemVersion}</SettingsItem>
       </SettingsSection>
     </>
@@ -194,7 +196,7 @@ export default function SettingsGeneralRoute({
         open={rebootOpen}
         onClose={() => {
           setRebootOpen(false);
-          if (!flintProfile && confirmReboot) navigate("..");
+          if (!routerKVMProfile && confirmReboot) navigate("..");
         }}
         title={m.general_reboot_dialog_title()}
         description={m.general_reboot_description()}

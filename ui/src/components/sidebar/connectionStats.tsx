@@ -1,4 +1,4 @@
-import { flintProfile, useFlintTransport } from "@/flint/transport";
+import { routerKVMProfile, useRouterKVMTransport } from "@/routerkvm/transport";
 import { useVideoStore } from "@hooks/stores";
 import { CheckCircleIcon } from "@phosphor-icons/react/CheckCircle";
 import { CopyIcon } from "@phosphor-icons/react/Copy";
@@ -127,7 +127,7 @@ export default function ConnectionStatsSidebar() {
   const last = useConnectionStatsStore(state => state.last);
   const { copy } = useCopyToClipboard();
 
-  const flint = useFlintTransport();
+  const flint = useRouterKVMTransport();
   const width = useVideoStore(s=>s.width),height=useVideoStore(s=>s.height);
   const verdict = assess(points, last?.relayed ?? false);
   const latest = points.at(-1);
@@ -135,7 +135,7 @@ export default function ConnectionStatsSidebar() {
   const ms = m.connection_stats_unit_milliseconds();
 
   const copyReport = async () => {
-    if (await copy(flintProfile ? JSON.stringify({transport:"direct HTTPS MJPEG", video:width+"x"+height, capture_fps:flint.fps, capture_kbps:flint.kbps, viewers:flint.viewers, source_frame_age_ms:flint.frameAge},null,2) : reportText(points, last, verdict))) {
+    if (await copy(routerKVMProfile ? JSON.stringify({transport:"direct HTTPS MJPEG", video:width+"x"+height, capture_fps:flint.fps, capture_kbps:flint.kbps, viewers:flint.viewers, source_frame_age_ms:flint.frameAge},null,2) : reportText(points, last, verdict))) {
       notifications.success(m.connection_stats_copy_report_success());
     } else {
       notifications.error(m.connection_stats_copy_report_error());
@@ -158,7 +158,7 @@ export default function ConnectionStatsSidebar() {
         }
       />
       <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-5 pt-2 pb-8 md:pt-5">
-        {flintProfile ? <div className="space-y-4">
+        {routerKVMProfile ? <div className="space-y-4">
           <Heading title={m.connection_stats_video()} description="Native capture statistics. WebRTC packet, loss and decoder metrics do not apply to this direct HTTPS stream."/>
           <SettingsSection className="*:py-2.5 md:*:py-2.5">
             <Row label={m.connection_stats_path()} value="Direct HTTPS · LAN"/>

@@ -1,5 +1,5 @@
-import { Diagnostics } from "@/flint/Diagnostics";
-import { flintProfile } from "@/flint/transport";
+import { Diagnostics } from "@/routerkvm/Diagnostics";
+import { routerKVMProfile } from "@/routerkvm/transport";
 import { useCallback, useEffect, useState } from "react";
 
 import { isOnDevice } from "@/main";
@@ -34,7 +34,7 @@ export default function SettingsDeveloperRoute() {
     useDeviceStore(state => state.capabilities !== null) && deviceAppVersion !== null;
   const systemVersion = useDeviceStore(state => state.systemVersion);
   const sshAccess = shell && settings.developerMode && isOnDevice;
-  const versionInstall = !flintProfile && (shell ? settings.developerMode : reported);
+  const versionInstall = !routerKVMProfile && (shell ? settings.developerMode : reported);
 
   useEffect(() => {
     if (!shell) return;
@@ -118,7 +118,7 @@ export default function SettingsDeveloperRoute() {
 
   return (
     <>
-      {flintProfile ? <Diagnostics /> : <SettingsPageHeader title={m.settings_developer()} description={m.developer_description()} />}
+      {routerKVMProfile ? <Diagnostics /> : <SettingsPageHeader title={m.settings_developer()} description={m.developer_description()} />}
 
       {shell && (
         <SettingsSection>
@@ -221,7 +221,7 @@ export default function SettingsDeveloperRoute() {
 
             <SettingsItem
               title={m.advanced_download_diagnostics_title()}
-              description={flintProfile ? "Download only RouterKVM capture counters and recent redacted app events." : m.advanced_download_diagnostics_description()}
+              description={routerKVMProfile ? "Download only RouterKVM capture counters and recent redacted app events." : m.advanced_download_diagnostics_description()}
               action={
                 <LinkButton
                   to="/diagnostics"

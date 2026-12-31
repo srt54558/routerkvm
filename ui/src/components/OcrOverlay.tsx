@@ -2,8 +2,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import notifications from "@/notifications";
-import { useFlintOcrImage } from "@/flint/ocr-frame";
-import { flintProfile, useFlintTransport } from "@/flint/transport";
+import { useRouterKVMOcrImage } from "@/routerkvm/ocr-frame";
+import { routerKVMProfile, useRouterKVMTransport } from "@/routerkvm/transport";
 import { Panel } from "@components/Card";
 import { ConfirmDialog } from "@components/ConfirmDialog";
 import TextArea from "@components/TextArea";
@@ -29,7 +29,7 @@ let cleanupTimer: ReturnType<typeof setTimeout> | null = null;
 
 async function initWorker() {
   const createWorker = await loadTesseract();
-  if (flintProfile) {
+  if (routerKVMProfile) {
     const root = "/static/assets/flint-ocr";
     return createWorker("eng", 1, {
       workerPath: root + "/worker.min.js", workerBlobURL: false,
@@ -162,8 +162,8 @@ export default function OcrOverlay() {
   const { isOcrMode, setOcrMode } = useUiStore();
   const { width: videoWidth, height: videoHeight } = useVideoStore();
   const flintCap = useCapability("browser_ocr");
-  const flintReady = useFlintTransport(s => s.localFrame && s.status === "streaming" && !s.paused);
-  const available = !flintProfile || (flintCap && flintReady);
+  const flintReady = useRouterKVMTransport(s => s.localFrame && s.status === "streaming" && !s.paused);
+  const available = !routerKVMProfile || (flintCap && flintReady);
 
   // Global keyboard shortcut: Ctrl+Shift+O (Cmd+Shift+O on Mac)
   useEffect(() => {
@@ -191,8 +191,8 @@ function OcrOverlayContent() {
     width: videoWidth,
     height: videoHeight,
   } = useVideoStore();
-  const image = useFlintOcrImage(s => s.image);
-  const videoElement = flintProfile ? image : rtcVideo;
+  const image = useRouterKVMOcrImage(s => s.image);
+  const videoElement = routerKVMProfile ? image : rtcVideo;
   const { setOcrMode, setDisableVideoFocusTrap } = useUiStore();
 
   const mountedRef = useRef(true);

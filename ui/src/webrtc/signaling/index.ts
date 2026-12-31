@@ -11,7 +11,7 @@ const adapters: Record<SignalingKind, SignalingHook> = {
   "direct-mjpeg": () => noPeer,
 };
 
-export const DEFAULT_SIGNALING: SignalingKind = import.meta.env.VITE_FLINT_VIEW_ONLY === "1" ? "direct-mjpeg" : "jetkvm-websocket";
+export const DEFAULT_SIGNALING: SignalingKind = import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" ? "direct-mjpeg" : "jetkvm-websocket";
 
 /**
  * Resolve the signaling adapter for a session. `kind` must be stable for the

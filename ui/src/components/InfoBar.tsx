@@ -1,4 +1,4 @@
-import { flintProfile,useFlintTransport } from "@/flint/transport";
+import { routerKVMProfile,useRouterKVMTransport } from "@/routerkvm/transport";
 import { type ReactNode, useMemo } from "react";
 
 import { useConnectionStatsStore } from "@/connection/store";
@@ -153,10 +153,10 @@ export default function InfoBar({ deviceName }: { deviceName?: string | null }) 
   const hasOsServices = useCapability("os_services");
 
   const peerConnectionState = useRTCStore(state => state.peerConnectionState);
-  const ft=useFlintTransport();
+  const ft=useRouterKVMTransport();
   const actual: {status:string;tone:Tone}={status:ft.paused?"Paused":ft.localFrame&&ft.status==="streaming"?"MJPEG · Live":ft.status==="device-busy"?"Capture busy":"Waiting for HDMI",tone:ft.localFrame&&ft.status==="streaming"?"ok":"idle"};
-  const device = flintProfile ? actual : deviceStatus(peerConnectionState);
-  const usb = flintProfile ? {status:"View only",tone:"idle" as const} : usbStatus(usbState, peerConnectionState === "connected");
+  const device = routerKVMProfile ? actual : deviceStatus(peerConnectionState);
+  const usb = routerKVMProfile ? {status:"View only",tone:"idle" as const} : usbStatus(usbState, peerConnectionState === "connected");
 
   const keyboardAvailable = usbState === "configured" && rpcHidReady;
 
@@ -198,7 +198,7 @@ export default function InfoBar({ deviceName }: { deviceName?: string | null }) 
     "flex min-h-8 flex-wrap items-center justify-between gap-x-4 border-t border-line bg-column text-xs leading-5 text-ink-muted";
   const deviceLabel = deviceName || m.jetkvm_device();
 
-  if (flintProfile) return (
+  if (routerKVMProfile) return (
     <div className={cx(bar, "px-3")}>
       <Status label={deviceName || "RouterKVM"} {...actual} />
       <div className="flex items-center gap-3 tabular-nums">
@@ -254,7 +254,7 @@ export default function InfoBar({ deviceName }: { deviceName?: string | null }) 
           )}
         >
           <span aria-hidden className="-mr-3 w-0" />
-          {deviceShown && <Status label={flintProfile ? "RouterKVM" : "JetKVM"} {...deviceShown} />}
+          {deviceShown && <Status label={routerKVMProfile ? "RouterKVM" : "JetKVM"} {...deviceShown} />}
           {usbShown && <Status label={m.usb()} {...usbShown} />}
           {showOsServices && (
             <Status label={m.info_os_services()} tone={osServices.connected ? "ok" : "idle"} />

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { flintProfile } from "@/flint/transport";
+import { routerKVMProfile } from "@/routerkvm/transport";
 import { isOnDevice } from "@/main";
 import notifications from "@/notifications";
 import { callJsonRpc } from "@/utils/jsonrpc";
@@ -38,7 +38,7 @@ interface TLSState {
 const refreshMs = 3000;
 
 async function rpc<T>(method: string, params?: Record<string, unknown>): Promise<T> {
-  const response = flintProfile
+  const response = routerKVMProfile
     ? await fetch("/flint/rpc", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({jsonrpc:"2.0",id:1,method,params:params ?? {}})}).then(async r=>{if(!r.ok)throw new Error("Local session required");return r.json() as Promise<{result:T;error?:{message:string;data?:unknown}}>})
     : await callJsonRpc<T>({ method, params });
   if (response.error) {
@@ -88,7 +88,7 @@ export default function AgentAccessSection() {
   );
 
   useEffect(() => {
-    if (flintProfile) {
+    if (routerKVMProfile) {
       void refresh();
       const timer=setInterval(()=>void refresh(),refreshMs);
       return ()=>clearInterval(timer);
@@ -123,7 +123,7 @@ export default function AgentAccessSection() {
 
   const trustedName =
     tls?.mode === "tailscale" && tls.tailscale?.state === "on" ? tls.tailscale.domain : undefined;
-  const browserAddress = flintProfile ? window.location.origin : `${
+  const browserAddress = routerKVMProfile ? window.location.origin : `${
     window.location.hostname === trustedName ? "https" : "http"
   }://${window.location.hostname}`;
 

@@ -190,7 +190,7 @@ func ProvisionOpenWrtIdentity(configFile, seedHash, oldDeviceID, display string)
 	}
 	id := oldDeviceID
 	if id == "" {
-		id = "flint-" + uuid.NewString()
+		id = "routerkvm-" + uuid.NewString()
 	}
 	if display == "" {
 		display = "RouterKVM"

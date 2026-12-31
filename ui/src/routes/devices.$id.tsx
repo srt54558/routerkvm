@@ -1,4 +1,4 @@
-import { flintProfile } from "@/flint/transport";
+import { routerKVMProfile } from "@/routerkvm/transport";
 import { FocusTrap } from "focus-trap-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -129,8 +129,8 @@ const loader: LoaderFunction = ({ params }: LoaderFunctionArgs) => {
 };
 
 // A JPEG-over-HTTPS profile has no ICE path or RTP packet statistics to diagnose.
-const useTransportStats = flintProfile ? () => {} : useConnectionStats;
-const useTransportDiagnosis = flintProfile ? () => {} : useDiagnosisEngine;
+const useTransportStats = routerKVMProfile ? () => {} : useConnectionStats;
+const useTransportDiagnosis = routerKVMProfile ? () => {} : useDiagnosisEngine;
 export default function KvmIdRoute() {
   const setCapabilities = useDeviceStore(state => state.setCapabilities);
   const setAppVersion = useDeviceStore(state => state.setAppVersion);
@@ -181,7 +181,7 @@ export default function KvmIdRoute() {
   const location = useLocation();
   const [displayHostname, setDisplayHostname] = useState<string | null>(null);
   useEffect(()=>{
-    if(!flintProfile) return;
+    if(!routerKVMProfile) return;
     const c=new AbortController();
     void fetch("/flint/platform",{cache:"no-store",signal:c.signal}).then(async r=>{
       if(!r.ok)return;const p=await r.json();if(c.signal.aborted)return;
@@ -818,7 +818,7 @@ export default function KvmIdRoute() {
   if (location.pathname.startsWith("/welcome/")) {
     return (
       <>
-        <title>{flintProfile ? "RouterKVM" : "JetKVM"}</title>
+        <title>{routerKVMProfile ? "RouterKVM" : "JetKVM"}</title>
         <Outlet context={{ setupPeerConnection }} />
       </>
     );
@@ -826,7 +826,7 @@ export default function KvmIdRoute() {
 
   return (
     <>
-      <title>{flintProfile ? [displayHostname, "RouterKVM"].filter(Boolean).join(" · ") : displayHostname ? `${displayHostname} - JetKVM` : "JetKVM"}</title>
+      <title>{routerKVMProfile ? [displayHostname, "RouterKVM"].filter(Boolean).join(" · ") : displayHostname ? `${displayHostname} - JetKVM` : "JetKVM"}</title>
       {!outlet && otaState.updating && (
         <AnimatePresence>
           <motion.div
@@ -845,7 +845,7 @@ export default function KvmIdRoute() {
       <div className="relative h-full">
         <FocusTrap
           paused={
-            flintProfile || disableVideoFocusTrap ||
+            routerKVMProfile || disableVideoFocusTrap ||
             isPhone ||
             terminalType !== "none" ||
             (statsInSheet && connectionStatsOpen)
