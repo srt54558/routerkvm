@@ -17,7 +17,7 @@ import (
 )
 
 func TestReviewedHIDSingleIntent(t *testing.T) {
-	s := hidScene{Width: 1920, Height: 1080}
+	s := hidScene{Absolute: true, Width: 1920, Height: 1080}
 	for _, v := range []struct {
 		m string
 		p map[string]any
@@ -39,7 +39,7 @@ func TestReviewedActionRequiresOneHumanDecision(t *testing.T) {
 	var generation atomic.Uint64
 	var revoked atomic.Bool
 	a.hidScene = func(slot, monitor string) (hidScene, bool) {
-		return hidScene{Binding: hidbridge.Binding{Path: "1-3", Interface: "1.0", VIDPID: "1a86:7523"}, Generation: generation.Load(), Width: 1920, Height: 1080}, slot == "test" && monitor == "primary"
+		return hidScene{Binding: hidbridge.Binding{Path: "1-3", Interface: "1.0", VIDPID: "1a86:7523"}, Generation: generation.Load(), Absolute: true, Width: 1920, Height: 1080}, slot == "test" && monitor == "primary"
 	}
 	var dialed atomic.Int32
 	a.hidDial = func() (net.Conn, error) {

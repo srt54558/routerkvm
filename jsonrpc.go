@@ -1196,13 +1196,6 @@ func rpcSetKeyboardLayout(layout string) error {
 	return nil
 }
 
-func getKeyboardMacros() (any, error) {
-	macros := make([]KeyboardMacro, len(config.KeyboardMacros))
-	copy(macros, config.KeyboardMacros)
-
-	return macros, nil
-}
-
 type KeyboardMacrosParams struct {
 	Macros []any `json:"macros"`
 }

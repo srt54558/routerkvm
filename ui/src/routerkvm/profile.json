@@ -84,6 +84,16 @@
       "id": "screenshots",
       "settings": [],
       "methods": []
+    },
+    {
+      "id": "manual_hid_macros",
+      "methods": [
+        "getKeyboardMacros",
+        "setKeyboardMacros"
+      ],
+      "settings": [
+        "macros"
+      ]
     }
   ]
 }

@@ -4,12 +4,14 @@ package service
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"github.com/coder/websocket"
 	"github.com/jetkvm/kvm/ports/openwrt/hidbridge"
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -33,7 +35,16 @@ func (a *app) hidHTTP(w http.ResponseWriter, r *http.Request) bool {
 			b, ok := a.hidBinding(r.URL.Query().Get("slot"))
 			paired = ok && b.Valid()
 		}
-		j(w, 200, map[string]bool{"paired": paired})
+		monitor := r.URL.Query().Get("monitor")
+		if monitor == "" {
+			monitor = "primary"
+		}
+		absolute := false
+		if a.hidScene != nil {
+			sc, ready := a.hidScene(r.URL.Query().Get("slot"), monitor)
+			absolute = ready && sc.Absolute && monitor == "primary"
+		}
+		j(w, 200, map[string]bool{"paired": paired, "absolute": absolute})
 		return true
 	}
 	if r.URL.Path != controlPath {
@@ -68,6 +79,18 @@ func (a *app) hidHTTP(w http.ResponseWriter, r *http.Request) bool {
 		http.Error(w, "No paired input", 409)
 		return true
 	}
+	upgrade := false
+	for _, v := range strings.Split(r.Header.Get("Connection"), ",") {
+		if strings.EqualFold(strings.TrimSpace(v), "upgrade") {
+			upgrade = true
+			break
+		}
+	}
+	key, err := base64.StdEncoding.DecodeString(r.Header.Get("Sec-WebSocket-Key"))
+	if !upgrade || !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") || r.Header.Get("Sec-WebSocket-Version") != "13" || err != nil || len(key) != 16 {
+		http.Error(w, "WebSocket upgrade required", 426)
+		return true
+	}
 	c, e := net.DialTimeout("unix", "/var/run/routerkvm/hid.sock", time.Second)
 	if e != nil {
 		http.Error(w, "Serial helper unavailable", 503)
@@ -100,6 +123,9 @@ func (a *app) hidHTTP(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		// 09 is the upstream held-key keepalive. Translate it to worker heartbeat.
+		if len(p) > 0 && p[0] == 3 && (!scene.Absolute || monitor != "primary") {
+			return true
+		}
 		if len(p) == 1 && p[0] == 9 {
 			p = nil
 		}

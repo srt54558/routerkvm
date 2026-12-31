@@ -40,7 +40,20 @@ func runHIDWorker() error {
 	return hidbridge.Serve(f, conn)
 }
 func startHIDSocket() error {
-	_ = os.Remove(hidSocket)
+	if st, err := os.Lstat(hidSocket); err == nil {
+		if st.Mode()&os.ModeSocket == 0 {
+			return errors.New("unexpected HID socket path")
+		}
+		if c, err := net.DialTimeout("unix", hidSocket, 100*time.Millisecond); err == nil {
+			c.Close()
+			return errors.New("input broker already running")
+		}
+		if err = os.Remove(hidSocket); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	l, e := net.ListenUnix("unix", &net.UnixAddr{Name: hidSocket, Net: "unix"})
 	if e != nil {
 		return e

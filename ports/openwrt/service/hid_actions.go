@@ -32,7 +32,7 @@ func (a *app) reviewedMethods() map[string]reviewedMethod {
 				return false
 			}
 			s, ok := a.hidScene(slot, "primary")
-			return ok && s.Binding.Valid() && s.Width > 0 && s.Height > 0
+			return (tool == "press_key" || s.Absolute) && ok && s.Binding.Valid() && s.Width > 0 && s.Height > 0
 		}, func(ctx context.Context, id, slot string, p map[string]any, check func() error) (any, error) {
 			return a.reviewedInput(ctx, id, slot, tool, p, check)
 		}}

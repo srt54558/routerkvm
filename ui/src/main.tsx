@@ -351,6 +351,7 @@ if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
             {index:true, element:<SettingsAccessIndexRoute />, loader:SettingsAccessIndexRoute.loader},
             {path:"local-auth",element:<SettingsAccessLocalAuthRoute />}
           ]},
+          {path:"macros",children:[{index:true,element:<SettingsMacrosRoute/>},{path:"add",element:<SettingsMacrosAddRoute/>},{path:":macroId/edit",element:<SettingsMacrosEditRoute/>}]},
           { path: "video", element: <SettingsVideoRoute /> },
           { path: "appearance", element: <SettingsAppearanceRoute /> },
           { path: "developer", element: <SettingsDeveloperRoute /> },

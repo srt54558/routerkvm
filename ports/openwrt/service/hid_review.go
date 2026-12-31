@@ -20,6 +20,7 @@ import (
 )
 
 type hidScene struct {
+	Absolute      bool // Only an explicitly verified single-screen or calibrated layout.
 	Binding       hidbridge.Binding
 	Generation    uint64
 	Width, Height int
@@ -220,7 +221,7 @@ func reviewedReports(method string, p map[string]any, s hidScene) (string, [][]b
 				return "", nil, bad
 			}
 		}
-		if s.Width < 2 || s.Height < 2 {
+		if !s.Absolute || s.Width < 2 || s.Height < 2 {
 			return "", nil, errors.New("No fresh target geometry")
 		}
 		x, e := integral(p, "x", s.Width-1, -1)

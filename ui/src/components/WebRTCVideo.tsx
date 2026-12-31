@@ -48,6 +48,7 @@ import {
   useAgentStore,
   useCapability,
   useHidStore,
+  useMacrosStore,
   useMouseMode,
   useMouseStore,
   useRTCStore,
@@ -124,6 +125,7 @@ export default function WebRTCVideo({
   const pointerLockAnnouncedRef = useRef(false);
 
   const { send: sendRpc } = useJsonRpc();
+  useEffect(()=>{if(routerKVMProfile)useMacrosStore.getState().setSendFn(sendRpc)},[sendRpc]);
 
   const hasRelativeMouse = useMouseStore(s => s.mice.relative);
   const isPointerLockPossible =

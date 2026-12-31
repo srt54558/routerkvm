@@ -243,6 +243,10 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if (r.Method == "GET" || r.Method == "HEAD") && macroUIPath.MatchString(p) {
+		http.ServeFile(w, r, filepath.Join(a.dir, "index.html"))
+		return
+	}
 	switch p {
 	case "/", "/login-local", "/settings", "/settings/general", "/settings/video", "/settings/appearance", "/settings/access", "/settings/developer", "/settings/access/agents", "/settings/access/vnc", "/settings/access/local-auth":
 		http.ServeFile(w, r, filepath.Join(a.dir, "index.html"))
@@ -297,6 +301,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	http.ServeFile(w, r, file)
 }
+
+var macroUIPath = regexp.MustCompile(`^/settings/macros(?:/add|/[A-Za-z0-9_-]{1,64}/edit)?$`)
+
 func (a *app) stream(w http.ResponseWriter, r *http.Request) {
 	ctx, release, ok := a.claim(r)
 	if !ok {

@@ -21,7 +21,7 @@ func TestBoundedNavigationGrant(t *testing.T) {
 	origin := "https://" + testhost
 	l := req(a, "POST", "/auth/login-local", `{"password":"test-secret"}`, origin, ip, nil)
 	cookie := l.Result().Cookies()[0]
-	s := hidScene{Binding: hidbridge.Binding{Path: "1-3", Interface: "1.0", VIDPID: "1a86:7523"}, Generation: 7, Width: 1920, Height: 1080}
+	s := hidScene{Binding: hidbridge.Binding{Path: "1-3", Interface: "1.0", VIDPID: "1a86:7523"}, Generation: 7, Absolute: true, Width: 1920, Height: 1080}
 	a.hidScene = func(slot, monitor string) (hidScene, bool) { return s, slot == "test" && monitor == "primary" }
 	a.hidDial = func() (net.Conn, error) {
 		c, worker := net.Pipe()

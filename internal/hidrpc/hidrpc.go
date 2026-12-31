@@ -2,8 +2,6 @@ package hidrpc
 
 import (
 	"fmt"
-
-	"github.com/jetkvm/kvm/internal/usbgadget"
 )
 
 // MessageType is the type of the HID RPC message
@@ -84,26 +82,6 @@ func NewKeyboardReportMessage(keys []byte, modifier uint8) *Message {
 	return &Message{
 		t: TypeKeyboardReport,
 		d: append([]byte{modifier}, keys...),
-	}
-}
-
-// NewKeyboardLedMessage creates a new keyboard LED message.
-func NewKeyboardLedMessage(state usbgadget.KeyboardState) *Message {
-	return &Message{
-		t: TypeKeyboardLedState,
-		d: []byte{state.Byte()},
-	}
-}
-
-// NewKeydownStateMessage creates a new keydown state message.
-func NewKeydownStateMessage(state usbgadget.KeysDownState) *Message {
-	data := make([]byte, len(state.Keys)+1)
-	data[0] = state.Modifier
-	copy(data[1:], state.Keys)
-
-	return &Message{
-		t: TypeKeydownState,
-		d: data,
 	}
 }
 

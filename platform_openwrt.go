@@ -26,6 +26,7 @@ import (
 type Config struct {
 	PauseInput           bool              `json:"pause_agent_input,omitempty"`
 	Factor               factorState       `json:"local_factor,omitzero"`
+	KeyboardMacros       []KeyboardMacro   `json:"keyboard_macros,omitempty"`
 	WakeOnLanDevices     []WakeOnLanDevice `json:"wake_on_lan_devices,omitempty"`
 	DefaultLogLevel      string            `json:"app_log_level,omitempty"`
 	APIAccess            APIAccessConfig   `json:"api_access,omitempty"`
@@ -93,7 +94,7 @@ func finishLocalAuthExpiry() {
 }
 
 func OpenWrtMetadata() map[string]any {
-	caps := []string{"hdmi_view", "native_mjpeg", "browser_ocr", "app_identity", "readonly_api", "app_diagnostics", "log_level", "screenshots", "capture_modes"}
+	caps := []string{"hdmi_view", "native_mjpeg", "browser_ocr", "app_identity", "readonly_api", "app_diagnostics", "log_level", "screenshots", "capture_modes", "manual_hid_macros"}
 	if profile.VNCRPC != nil {
 		caps = append(caps, "view_only_vnc")
 	}
@@ -195,7 +196,11 @@ func (c *OpenWrtConsole) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	consoleLock.Lock()
 	defer consoleLock.Unlock()
 	if r.Body != nil {
-		r.Body = http.MaxBytesReader(w, r.Body, 8192)
+		limit := int64(8192)
+		if r.URL.Path == "/flint/rpc" {
+			limit = 65536
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 	}
 	c.mux.ServeHTTP(w, r)
 }
@@ -224,6 +229,14 @@ func openWrtRPC(c *gin.Context) {
 		return
 	}
 	switch r.Method {
+	case "getKeyboardMacros":
+		v, _ = getKeyboardMacros()
+	case "setKeyboardMacros":
+		if e := saveOpenWrtMacros(r.Params); e != nil {
+			c.JSON(200, JSONRPCResponse{JSONRPC: "2.0", ID: r.ID, Error: gin.H{"code": -32602, "message": e.Error()}})
+			return
+		}
+		v = nil
 	case "getVNCState", "setVNCEnabled", "setVNCPassword":
 		if profile.VNCRPC == nil {
 			c.JSON(200, JSONRPCResponse{JSONRPC: "2.0", ID: r.ID, Error: gin.H{"code": -32601, "message": "VNC unavailable"}})

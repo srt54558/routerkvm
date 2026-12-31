@@ -20,11 +20,13 @@ type Info struct {
 	LEDs      byte
 }
 type Bridge struct {
-	mu      sync.Mutex
-	port    Wire
-	addr    byte
-	closed  bool
-	timeout time.Duration
+	mu           sync.Mutex
+	port         Wire
+	addr         byte
+	closed       bool
+	recognized   bool
+	lastAbsolute []byte
+	timeout      time.Duration
 }
 
 func New(port Wire, addr byte) *Bridge {
@@ -64,11 +66,26 @@ func (b *Bridge) exchange(cmd byte, data []byte, want int) (v []byte, err error)
 	}
 	defer func() {
 		if err != nil {
+			// A key-down may already have reached the host. On a previously confirmed
+			// CH9329 only, try neutral reports before retiring. The link is desynced:
+			// never call these acknowledged or retry the original action.
+			if b.recognized && b.port.SetDeadline(time.Now().Add(60*time.Millisecond)) == nil {
+				_, _ = b.port.Write(frame(b.addr, 2, make([]byte, 8)))
+				if b.lastAbsolute != nil {
+					_, _ = b.port.Write(frame(b.addr, 4, b.lastAbsolute))
+				}
+				_, _ = b.port.Write(frame(b.addr, 5, []byte{1, 0, 0, 0, 0}))
+			}
 			_ = b.close()
 		}
 	}()
 	if err = b.port.SetDeadline(time.Now().Add(b.timeout)); err != nil {
 		return nil, err
+	}
+	if cmd == 4 && len(data) == 7 {
+		b.lastAbsolute = append([]byte(nil), data...)
+		b.lastAbsolute[1] = 0
+		b.lastAbsolute[6] = 0
 	}
 	p := frame(b.addr, cmd, data)
 	if n, e := b.port.Write(p); e != nil {
@@ -92,6 +109,9 @@ func (b *Bridge) exchange(cmd byte, data []byte, want int) (v []byte, err error)
 	}
 	if cmd != 1 && body[0] != 0 {
 		return nil, fmt.Errorf("CH9329 rejected input: status %02x", body[0])
+	}
+	if cmd == 1 && want == 8 {
+		b.recognized = body[1] == 1
 	}
 	return body[:want], nil
 }

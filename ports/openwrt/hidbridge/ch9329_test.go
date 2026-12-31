@@ -156,3 +156,19 @@ func TestWorkerReleasesOnDisconnect(t *testing.T) {
 		t.Fatal("worker remained alive")
 	}
 }
+func TestUnknownOutcomeTriesOnlyNeutralOnKnownDevice(t *testing.T) {
+	f := &wire{r: bytes.NewReader(frame(0, 0x81, []byte{1, 1, 0, 0, 0, 0, 0, 0}))}
+	b := New(f, 0)
+	if _, e := b.Info(); e != nil {
+		t.Fatal(e)
+	}
+	f.Buffer.Reset()
+	if e := b.Keyboard(0, []byte{4}); e == nil {
+		t.Fatal("missing ACK reported as successful")
+	}
+	want := append(frame(0, 2, []byte{0, 0, 4, 0, 0, 0, 0, 0}), frame(0, 2, make([]byte, 8))...)
+	want = append(want, frame(0, 5, []byte{1, 0, 0, 0, 0})...)
+	if !bytes.Equal(f.Bytes(), want) || !f.closed {
+		t.Fatal("non-neutral repeat, no release attempt, or link remained active")
+	}
+}
