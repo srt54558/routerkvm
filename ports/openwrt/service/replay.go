@@ -65,7 +65,7 @@ func (a *app) replayHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cookie, _ := r.Cookie(a.core.CookieName(r))
-	h, e := a.mediaHub(r)
+	h, e := a.hubFor(targetQuery(r))
 	if e != nil {
 		http.Error(w, "Unknown source", 404)
 		return

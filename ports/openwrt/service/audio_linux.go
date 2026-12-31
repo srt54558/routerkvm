@@ -3,8 +3,12 @@
 package service
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"github.com/jetkvm/kvm/ports/openwrt/targets"
 	"io"
 	"net"
 	"os"
@@ -38,7 +42,7 @@ func startAudioBroker() error {
 		l.Close()
 		return e
 	}
-	sem := make(chan struct{}, 1)
+	sem := make(chan struct{}, 4)
 	go func() {
 		defer l.Close()
 		for {
@@ -61,10 +65,33 @@ func captureAudio(c *net.UnixConn) {
 	if driver.ID() != "1de1:f105" {
 		return
 	}
-	d, e := findCaptureDevice()
+	c.SetReadDeadline(time.Now().Add(time.Second))
+	raw, e := bufio.NewReaderSize(c, 768).ReadSlice('\n')
+	if e != nil || len(raw) > 768 {
+		return
+	}
+	var binding targets.Binding
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&binding) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		return
+	}
+	resolve := func() (captureDevice, error) {
+		if binding == (targets.Binding{}) {
+			return findCaptureDevice()
+		}
+		return findCaptureBinding(binding)
+	}
+	c.SetReadDeadline(time.Time{})
+	d, e := resolve()
 	if e != nil {
 		return
 	}
+	key := "pcm48:" + d.sysfs
+	if !claimUSB(key) {
+		return
+	}
+	defer freeUSB(key)
 	f, e := os.Open(filepath.Join(d.sysfs, "descriptors"))
 	if e != nil {
 		return
@@ -79,6 +106,10 @@ func captureAudio(c *net.UnixConn) {
 		return
 	}
 	defer fd.Close()
+	again, e := resolve()
+	if e != nil || again.sysfs != d.sysfs || again.path != d.path {
+		return
+	}
 	st, e := fd.Stat()
 	if e != nil || st.Mode()&os.ModeCharDevice == 0 {
 		return

@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/coder/websocket"
 	"io"
 	"net"
@@ -60,8 +61,8 @@ func (a *app) audioWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden", 403)
 		return
 	}
-	// Until an explicit paired source resolves its own interface, never substitute another target.
-	if r.URL.Query().Get("slot") != "" || r.URL.Query().Get("monitor") != "" {
+	h, err := a.hubFor(targetQuery(r))
+	if err != nil {
 		http.Error(w, "Source unavailable", 404)
 		return
 	}
@@ -77,6 +78,19 @@ func (a *app) audioWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer d.Close()
+	h.mu.Lock()
+	bound, disabled := h.binding, h.disabled
+	h.mu.Unlock()
+	if disabled {
+		http.Error(w, "Source unavailable", 409)
+		return
+	}
+	d.SetWriteDeadline(time.Now().Add(time.Second))
+	if e = json.NewEncoder(d).Encode(bound); e != nil {
+		http.Error(w, "Audio unavailable", 503)
+		return
+	}
+
 	ws, e := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if e != nil {
 		return

@@ -3,6 +3,7 @@
 package service
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -43,6 +44,9 @@ func TestFixturePCMTransportAndRevocation(t *testing.T) {
 			return
 		}
 		defer c.Close()
+		if _, err := bufio.NewReader(c).ReadString('\n'); err != nil {
+			return
+		}
 		for {
 			c.SetWriteDeadline(time.Now().Add(time.Second))
 			if _, e = c.Write(pcm); e != nil {
