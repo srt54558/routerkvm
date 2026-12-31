@@ -5,6 +5,7 @@ package service
 import (
 	"encoding/json"
 	"errors"
+	kvm "github.com/jetkvm/kvm"
 	"io"
 	"net/http"
 	"os"
@@ -158,6 +159,10 @@ func (a *app) mqttHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", 401)
 		return
 	}
+	result := "rejected-or-failed"
+	if r.Method == "POST" {
+		defer func() { kvm.OpenWrtAudit("console", "app", "mqtt.settings", result) }()
+	}
 	var form *mqttForm
 	if r.Method == "POST" {
 		form = &mqttForm{}
@@ -172,6 +177,11 @@ func (a *app) mqttHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, code, e := a.configMQTT(form)
+	if e == nil {
+		result = "saved"
+	} else if e.Error() == "configuration saved, worker did not start" {
+		result = "saved-worker-failed"
+	}
 	if e != nil {
 		http.Error(w, e.Error(), code)
 		return

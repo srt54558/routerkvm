@@ -364,7 +364,25 @@ func (m *mqttManager) publishImage(ctx context.Context, c mqtt.Client, h *hub, b
 	}
 	return t.Error()
 }
-func (m *mqttManager) doCommand(ctx context.Context, c mqtt.Client, cmd, v string) error {
+func (m *mqttManager) doCommand(ctx context.Context, c mqtt.Client, cmd, v string) (err error) {
+	var op, done string
+	switch cmd {
+	case "wake":
+		op, done = "target.wake", "packet-submitted"
+	case "resolution", "fps":
+		op, done = "capture.mode", "mode-confirmed"
+	case "snapshot":
+		op, done = "capture.snapshot", "frame-published"
+	}
+	if op != "" {
+		defer func() {
+			if err != nil {
+				done = "rejected-or-failed"
+			}
+			kvm.OpenWrtAudit("mqtt", m.Target, op, done)
+		}()
+	}
+
 	if cmd == "wake" && v == "PRESS" && m.Wake {
 		if m.app.haMAC == nil {
 			return errors.New("target not configured")
@@ -472,10 +490,13 @@ func (a *app) wakeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST required", 405)
 		return
 	}
-	if e := a.wakeProfile(r.URL.Query().Get("target")); e != nil {
+	slot := r.URL.Query().Get("target")
+	if e := a.wakeProfile(slot); e != nil {
+		kvm.OpenWrtAudit("console", "unconfirmed", "target.wake", "rejected-or-failed")
 		http.Error(w, e.Error(), 409)
 		return
 	}
+	kvm.OpenWrtAudit("console", slot, "target.wake", "packet-submitted")
 	j(w, 200, map[string]string{"status": "wake packet submitted"})
 }
 

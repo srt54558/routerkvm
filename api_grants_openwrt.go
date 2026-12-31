@@ -300,7 +300,13 @@ func readAudit() []auditEvent {
 }
 
 // Only internal application code should call this with a fixed registered operation name.
-func OpenWrtAudit(actor, slot, op, status string) { addAudit(actor, slot, op, status) }
+func OpenWrtAudit(actor, slot, op, status string) {
+	source := "console"
+	if actor == "mqtt" {
+		source = "mqtt"
+	}
+	addDetailedAudit(actor, slot, op, status, source, "")
+}
 
 // Schedule release asynchronously: caller may hold consoleLock. HID must independently
 // check actor.Check before each queued report, and fail closed at attachment changes.

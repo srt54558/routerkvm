@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	kvm "github.com/jetkvm/kvm"
 	"io"
 	"net/http"
 	"net/netip"
@@ -171,6 +172,8 @@ func (a *app) powerHTTP(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	dec.DisallowUnknownFields()
 	if op == "config" {
+		result := "rejected-or-failed"
+		defer func() { kvm.OpenWrtAudit("console", slot, "power.settings", result) }()
 		var x struct {
 			Config        powerConfig `json:"config"`
 			KeepToken     bool        `json:"keepToken"`
@@ -196,6 +199,7 @@ func (a *app) powerHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "save failed", 500)
 			return
 		}
+		result = "saved"
 		clear(a.power.pending)
 		delete(a.power.requests, slot)
 		j(w, 200, map[string]bool{"saved": true})
@@ -239,6 +243,12 @@ func (a *app) powerHTTP(w http.ResponseWriter, r *http.Request) {
 		j(w, 200, map[string]string{"challenge": n, "confirm": "POWER " + strings.ToUpper(x.Action) + " " + slot})
 		return
 	}
+	powerOp := "power.off"
+	if x.Action == "on" {
+		powerOp = "power.on"
+	}
+	result := "confirmation-denied"
+	defer func() { kvm.OpenWrtAudit("console", slot, powerOp, result) }()
 	p, ok := a.power.pending[x.Challenge]
 	delete(a.power.pending, x.Challenge)
 	if !ok || p.hash != identity || p.target != slot || p.action != x.Action || time.Now().After(p.expires) || x.Confirm != "POWER "+strings.ToUpper(x.Action)+" "+slot {
@@ -246,9 +256,11 @@ func (a *app) powerHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delete(a.power.requests, slot)
+	result = "dispatch-failed"
 	if e = a.dispatchPower(r.Context(), c, slot, x.Action); e != nil {
 		http.Error(w, e.Error(), 502)
 		return
 	}
+	result = "submitted-state-unverified"
 	j(w, 200, map[string]string{"status": "command submitted; hardware state unverified"})
 }

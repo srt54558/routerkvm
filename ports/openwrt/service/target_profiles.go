@@ -236,6 +236,8 @@ func (a *app) targetHTTP(w http.ResponseWriter, r *http.Request) bool {
 		http.Error(w, "POST required", 405)
 		return true
 	}
+	outcome := "rejected-or-failed"
+	defer func() { kvm.OpenWrtAudit("console", "app", "target.profiles", outcome) }()
 	var in targets.State
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 131072))
 	d.DisallowUnknownFields()
@@ -259,6 +261,7 @@ func (a *app) targetHTTP(w http.ResponseWriter, r *http.Request) bool {
 		j(w, 409, map[string]string{"error": e.Error()})
 		return true
 	}
+	outcome = "saved"
 	j(w, 200, a.targets.Snapshot())
 	return true
 }

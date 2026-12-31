@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	kvm "github.com/jetkvm/kvm"
 	"io"
 	"net/http"
 	"os"
@@ -244,6 +245,9 @@ func (a *app) captureHTTP(w http.ResponseWriter, r *http.Request) bool {
 	case "GET":
 		j(w, 200, h.modeState(true))
 	case "POST":
+		slot, _ := targetQuery(r)
+		outcome := "rejected-or-failed"
+		defer func() { kvm.OpenWrtAudit("console", slot, "capture.mode", outcome) }()
 		var m CaptureMode
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
 		d.DisallowUnknownFields()
@@ -257,6 +261,7 @@ func (a *app) captureHTTP(w http.ResponseWriter, r *http.Request) bool {
 			j(w, 409, map[string]string{"error": e.Error()})
 			return true
 		}
+		outcome = "mode-confirmed"
 		j(w, 200, h.modeState(true))
 	default:
 		w.Header().Set("Allow", "GET, POST")

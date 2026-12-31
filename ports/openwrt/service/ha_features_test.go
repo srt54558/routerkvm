@@ -158,6 +158,47 @@ func TestExternalPowerAndPXE(t *testing.T) {
 	if x := run(n); x.StatusCode != 403 {
 		t.Fatal("expired")
 	}
+	// A failed dispatch is not a denied review or a verified physical transition.
+	a.power.dispatch = func(context.Context, powerConfig, string, string) error {
+		return errors.New("private-downstream-detail")
+	}
+	if res := run(prepare()); res.StatusCode != 502 {
+		t.Fatal("expected dispatch failure")
+	}
+	m := &mqttManager{app: a, mqttFeatures: mqttFeatures{Target: "test", Monitor: "primary", Wake: true, Selectors: true}}
+	existingMAC := a.haMAC
+	a.haMAC = nil
+	if m.doCommand(context.Background(), nil, "wake", "PRESS") == nil {
+		t.Fatal("unexpected wake")
+	}
+	a.haMAC = existingMAC
+	a.haHub = func(string, string) (*hub, error) { return nil, errors.New("private-invalid-source") }
+	if m.doCommand(context.Background(), nil, "fps", "private-invalid-rate") == nil {
+		t.Fatal("unexpected mode change")
+	}
+	ar := req(a, "POST", "/flint/rpc", `{"jsonrpc":"2.0","id":1,"method":"getCommandAudit","params":{}}`, "https://"+testhost, "10.20.10.7", c)
+	var events struct {
+		Result []struct{ Slot, Actor, Operation, Status, Source string }
+	}
+	if ar.Code != 200 || json.Unmarshal(ar.Body.Bytes(), &events) != nil {
+		t.Fatal("audit unreadable")
+	}
+	got := map[string]bool{}
+	for _, event := range events.Result {
+		if event.Slot == "test" {
+			got[event.Actor+":"+event.Operation+":"+event.Status] = true
+		}
+	}
+	for _, want := range []string{"console:power.settings:saved", "console:power.off:submitted-state-unverified", "console:power.off:confirmation-denied", "console:power.off:dispatch-failed", "mqtt:target.wake:rejected-or-failed", "mqtt:capture.mode:rejected-or-failed"} {
+		if !got[want] {
+			t.Fatalf("missing audit receipt %s", want)
+		}
+	}
+	for _, priv := range []string{mac, "https://10.20.10.8", "switch.my_pc", "secret", "private-invalid-rate", "private-downstream-detail", n} {
+		if strings.Contains(ar.Body.String(), priv) {
+			t.Fatal("sensitive audit material")
+		}
+	}
 	mac = "02:aa:bb:cc:dd:ef"
 	if x := op("prepare", `{"action":"off"}`); x.StatusCode == 200 {
 		t.Fatal("stale target binding")
