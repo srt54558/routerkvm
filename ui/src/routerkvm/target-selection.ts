@@ -1,6 +1,8 @@
 // Each tab owns its selection. A bare internal settings link or a close-button
 // redirect MUST NOT silently select a different host. A malformed explicit
 // selector remains invalid (never replaced with the previous/default slot).
+let tabMemory:string|null=null;
+export function clearTargetSelection(){tabMemory=null;try{sessionStorage.removeItem(selectionKey)}catch{/* optional */}}
 export const selectionKey="routerkvm-view-selection";
 export function parseTarget(search:string,previous?:string|null):{slot:string;monitor:string}{
  const q=new URLSearchParams(search);if(q.has("slot")||q.has("monitor")){
@@ -10,9 +12,9 @@ export function parseTarget(search:string,previous?:string|null):{slot:string;mo
  return {slot:"default",monitor:"primary"};
 }
 export function currentTarget():{slot:string;monitor:string}{
- let prev=null;try{prev=sessionStorage.getItem(selectionKey)}catch{/* optional */}
+ let prev=tabMemory;try{prev=sessionStorage.getItem(selectionKey)??tabMemory}catch{/* optional */}
  const p=parseTarget(location.search,prev);
- try{sessionStorage.setItem(selectionKey,JSON.stringify(p))}catch{/* optional */}
+ tabMemory=JSON.stringify(p);try{sessionStorage.setItem(selectionKey,tabMemory)}catch{/* optional */}
  return p;
 }
 export function targetURL(path:string){const url=new URL(path,location.origin);const p=currentTarget();url.searchParams.set("slot",p.slot);url.searchParams.set("monitor",p.monitor);return url.pathname+url.search;}
