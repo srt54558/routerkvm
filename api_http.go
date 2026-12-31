@@ -9,19 +9,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const apiMaxBodyBytes = 1 << 20
-
-func writeAPIError(c *gin.Context, id any, e *apiError) {
-	body := gin.H{"code": e.Code, "message": e.Message}
-	if e.Data != "" {
-		body["data"] = e.Data
-	}
-	if e.Status == http.StatusUnauthorized {
-		c.Header("WWW-Authenticate", "Bearer")
-	}
-	c.AbortWithStatusJSON(e.Status, gin.H{"jsonrpc": "2.0", "id": id, "error": body})
-}
-
 func handleAPIRPC(c *gin.Context) {
 	var request JSONRPCRequest
 	body := http.MaxBytesReader(c.Writer, c.Request.Body, apiMaxBodyBytes)

@@ -772,22 +772,6 @@ func rpcSetUsbConfig(usbConfig usbgadget.Config) error {
 	return updateUsbRelatedConfig()
 }
 
-func rpcGetWakeOnLanDevices() ([]WakeOnLanDevice, error) {
-	if config.WakeOnLanDevices == nil {
-		return []WakeOnLanDevice{}, nil
-	}
-	return config.WakeOnLanDevices, nil
-}
-
-type SetWakeOnLanDevicesParams struct {
-	Devices []WakeOnLanDevice `json:"devices"`
-}
-
-func rpcSetWakeOnLanDevices(params SetWakeOnLanDevicesParams) error {
-	config.WakeOnLanDevices = params.Devices
-	return SaveConfig()
-}
-
 // resetConfig resets the config file to defaults. Used internally by OTA updates and native events.
 func resetConfig() error {
 	defaultConfig := getDefaultConfig()

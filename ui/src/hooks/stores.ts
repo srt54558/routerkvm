@@ -818,6 +818,9 @@ export interface DeviceState {
 
 // Optional device features reported by getDeviceCapabilities.
 export type Capability =
+  | "screenshots"
+  | "browser_ocr"
+  | "wake_on_lan"
   | "shell"
   | "extensions"
   | "usb_serial"

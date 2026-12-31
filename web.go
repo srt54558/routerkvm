@@ -57,11 +57,6 @@ type SetPasswordRequest struct {
 	Password string `json:"password"`
 }
 
-type ChangePasswordRequest struct {
-	OldPassword string `json:"oldPassword"`
-	NewPassword string `json:"newPassword"`
-}
-
 type SetupRequest struct {
 	LocalAuthMode string `json:"localAuthMode"`
 	Password      string `json:"password,omitempty"`
@@ -70,16 +65,6 @@ type SetupRequest struct {
 var cachableFileExtensions = []string{
 	".jpg", ".jpeg", ".png", ".svg", ".gif", ".webp", ".ico", ".woff2",
 }
-
-// MinPasswordLength is the minimum required length for new passwords.
-// This is only enforced when setting or changing passwords, not when
-// validating existing passwords (to maintain backward compatibility).
-const MinPasswordLength = 8
-
-// MaxPasswordLength is the maximum length bcrypt can hash. Go's bcrypt
-// implementation rejects passwords over 72 bytes rather than silently
-// truncating them.
-const MaxPasswordLength = 72
 
 const (
 	// Cache durations for HTTP responses, in seconds.
@@ -711,61 +696,6 @@ func handleCreatePassword(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"message": "Password set successfully"})
 }
 
-func handleUpdatePassword(c *gin.Context) {
-	if config.HashedPassword == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Password is not set"})
-		return
-	}
-
-	// We only allow users with password mode to change their password
-	// Users with noPassword mode are not allowed to change their password
-	if config.LocalAuthMode != "password" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Password mode is not enabled"})
-		return
-	}
-
-	var req ChangePasswordRequest
-	if err := c.ShouldBindJSON(&req); err != nil || req.OldPassword == "" || req.NewPassword == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-		return
-	}
-
-	// Validate new password length (not old password - may be shorter from before this requirement)
-	if len(req.NewPassword) < MinPasswordLength {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Password must be at least 8 characters"})
-		return
-	}
-
-	if len(req.NewPassword) > MaxPasswordLength {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Password must be at most 72 characters"})
-		return
-	}
-
-	if err := bcrypt.CompareHashAndPassword([]byte(config.HashedPassword), []byte(req.OldPassword)); err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Incorrect old password"})
-		return
-	}
-
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to hash new password"})
-		return
-	}
-
-	config.HashedPassword = string(hashedPassword)
-	token := uuid.New().String()
-	setLocalAuthToken(token)
-	if err := SaveConfig(); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save configuration"})
-		return
-	}
-
-	// Set the cookie
-	setLocalAuthCookie(c, token)
-
-	c.JSON(http.StatusOK, gin.H{"message": "Password updated successfully"})
-}
-
 func handleDeletePassword(c *gin.Context) {
 	if config.HashedPassword == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Password is not set"})
@@ -1006,4 +936,24 @@ func addBytesToZip(zw *zip.Writer, name string, data []byte) error {
 	}
 	_, err = w.Write(data)
 	return err
+}
+
+// The board keeps its original config/session persistence. The OpenWrt
+// profile uses a private, atomic identity store and the same request handler.
+func confirmOldPassword(c *gin.Context, old string) bool {
+	if bcrypt.CompareHashAndPassword([]byte(config.HashedPassword), []byte(old)) != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Incorrect old password"})
+		return false
+	}
+	return true
+}
+func commitLocalPasswordChange(c *gin.Context, h string) error {
+	config.HashedPassword = h
+	token := uuid.New().String()
+	setLocalAuthToken(token)
+	if err := SaveConfig(); err != nil {
+		return err
+	}
+	setLocalAuthCookie(c, token)
+	return nil
 }

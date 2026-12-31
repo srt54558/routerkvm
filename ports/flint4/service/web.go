@@ -23,6 +23,9 @@ import (
 )
 
 type app struct {
+	diag           diagnostics
+	automation     http.Handler
+	apiLog         *diagState
 	h              *hub
 	dir, host, csp string
 	lan            netip.Prefix
@@ -37,6 +40,12 @@ func newApp(h *hub, dir, host, cidr string, opts kvm.OpenWrtOptions) (*app, erro
 	if e != nil {
 		return nil, e
 	}
+	if ap, err := netip.ParseAddrPort(host); err == nil {
+		opts.ManagementAddress, opts.ManagementPrefix = ap.Addr().String(), p.Masked().String()
+	}
+	diag := new(diagState)
+	opts.AppTestLog = diag.testMarker
+	opts.VideoState = func() any { return h.videoState() }
 	core, e := kvm.Main(opts)
 	if e != nil {
 		return nil, e
@@ -51,7 +60,9 @@ func newApp(h *hub, dir, host, cidr string, opts kvm.OpenWrtOptions) (*app, erro
 		csp += " 'sha256-" + base64.StdEncoding.EncodeToString(sh[:]) + "'"
 	}
 	csp += "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
-	return &app{h: h, dir: dir, host: host, csp: csp, lan: p, core: core, leases: map[string]*lease{}}, nil
+	a := &app{apiLog: diag, h: h, dir: dir, host: host, csp: csp, lan: p, core: core, leases: map[string]*lease{}}
+	a.initReadAPI()
+	return a, nil
 }
 func j(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -60,6 +71,7 @@ func j(w http.ResponseWriter, status int, v any) {
 }
 func (a *app) authorized(r *http.Request) bool { return a.core.Authorized(r) }
 func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	defer a.diag.record(r.Method, r.URL.Path, time.Now())
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -81,8 +93,13 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if r.Method == "POST" && r.Header.Get("Origin") != "https://"+a.host {
+	nativeAPI := automationPath(r.URL.Path) && r.Header.Get("Origin") == "" && r.Header.Get("Sec-Fetch-Site") == ""
+	if (r.Method == "POST" || r.Method == "PUT") && !nativeAPI && r.Header.Get("Origin") != "https://"+a.host {
 		http.Error(w, "Forbidden", 403)
+		return
+	}
+	if r.Method == "PUT" && (r.URL.Path == "/auth/password-local" || r.URL.Path == "/flint/display-name") {
+		a.core.ServeHTTP(w, r)
 		return
 	}
 	if r.Method != "GET" && r.Method != "HEAD" && r.Method != "POST" {
@@ -90,6 +107,17 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := r.URL.Path
+	if p == "/flint/diagnostics" || p == "/flint/metrics" {
+		if !a.authorized(r) {
+			http.Error(w, "Unauthorized", 401)
+			return
+		}
+		a.serveDiagnostics(w, r)
+		return
+	}
+	if a.captureHTTP(w, r) || a.readAutomation(w, r) {
+		return
+	}
 	switch p {
 	case "/auth/login-local", "/auth/logout", "/device", "/device/status", "/flint/platform", "/flint/rpc":
 		a.core.ServeHTTP(w, r)
@@ -107,10 +135,10 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch p {
-	case "/", "/login-local", "/settings", "/settings/general", "/settings/video", "/settings/appearance", "/settings/access":
+	case "/", "/login-local", "/settings", "/settings/general", "/settings/video", "/settings/appearance", "/settings/access", "/settings/developer", "/settings/access/agents", "/settings/access/vnc", "/settings/access/local-auth":
 		http.ServeFile(w, r, filepath.Join(a.dir, "index.html"))
 		return
-	case "/flint/status", "/flint/video.mjpeg":
+	case "/flint/status", "/flint/video.mjpeg", "/flint/screenshot.jpg":
 		if !a.authorized(r) {
 			j(w, 401, map[string]string{"code": "session_expired"})
 			return
@@ -121,6 +149,10 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if r.Method != "GET" {
 			http.Error(w, "GET required", 405)
+			return
+		}
+		if p == "/flint/screenshot.jpg" {
+			a.screenshot(w, r)
 			return
 		}
 		a.stream(w, r)
@@ -136,6 +168,11 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	file := filepath.Join(a.dir, filepath.FromSlash(rel))
+	if rel == "assets/flint-ocr/worker.min.js" {
+		// The separate same-origin OCR worker compiles WASM. The console document
+		// keeps its original strict policy; no blob workers/CDNs or JS eval.
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'none'")
+	}
 	st, e := os.Stat(file)
 	if e != nil || !st.Mode().IsRegular() {
 		http.NotFound(w, r)

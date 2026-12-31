@@ -15,18 +15,22 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog"
-	"golang.org/x/crypto/bcrypt"
 )
 
 type Config struct {
-	LocalAuthMode        string `json:"-"` // policy and verifier provisioned by owner, not mutable config
-	HashedPassword       string `json:"-"`
-	LocalAuthToken       string `json:"-"` // do not persist a bearer token in flash
-	LocalAuthIdleMinutes int    `json:"local_auth_idle_minutes"`
-	LocalLoopbackOnly    bool   `json:"-"`
+	WakeOnLanDevices     []WakeOnLanDevice `json:"wake_on_lan_devices,omitempty"`
+	DefaultLogLevel      string            `json:"app_log_level,omitempty"`
+	APIAccess            APIAccessConfig   `json:"api_access,omitempty"`
+	APIEpoch             string            `json:"api_epoch,omitempty"`
+	LocalAuthMode        string            `json:"-"` // policy and verifier provisioned by owner, not mutable config
+	HashedPassword       string            `json:"-"`
+	LocalAuthToken       string            `json:"-"` // do not persist a bearer token in flash
+	LocalAuthIdleMinutes int               `json:"local_auth_idle_minutes"`
+	LocalLoopbackOnly    bool              `json:"-"`
 }
 
 var (
@@ -40,23 +44,30 @@ var (
 )
 
 type OpenWrtOptions struct {
-	ConfigPath    string
-	PasswordHash  string
-	DeviceID      string
-	Name          string
-	SKU           string
-	SystemVersion string
+	VNCRPC                  func(string, map[string]any) (any, error)
+	VideoState              func() any
+	TLSInfo                 *OpenWrtTLSInfo
+	ManagementAddress       string // IPv4 that the web listener actually binds
+	ManagementPrefix        string // upstream WoL is restricted to this LAN's directed broadcast
+	AppTestLog              func(string)
+	APICredentialGeneration func() string
+	ConfigPath              string
+	PasswordHash            string
+	DeviceID                string
+	Name                    string
+	SKU                     string
+	SystemVersion           string
 }
 
 type OpenWrtConsole struct{ mux *gin.Engine }
 
 // Filled by the native profile build script; local/offline builds stay explicit.
 var ProfileRevision = "development"
-var ProfileAppVersion = "0.5.13+openwrt"
+var ProfileAppVersion = "0.5.13+openwrt.r2"
 var ProfileBaseRevision = "d2d243fe2c07fdb148ef665ff4ed6e732a522f82"
 
 func GetDeviceSKU() string { return profile.SKU }
-func GetDeviceID() string  { return profile.DeviceID }
+func GetDeviceID() string  { return currentIdentity.Load().DeviceID }
 
 // No peer manager/socket to stop: the media handler revalidates the same
 // upstream token during the stream. Token invalidation is immediate and a
@@ -68,7 +79,14 @@ func finishLocalAuthExpiry() {
 }
 
 func OpenWrtMetadata() map[string]any {
-	return map[string]any{"name": profile.Name, "sku": GetDeviceSKU(), "deviceId": GetDeviceID(), "platform": "openwrt", "revision": ProfileRevision, "upstreamRevision": ProfileBaseRevision, "appVersion": ProfileAppVersion, "systemVersion": profile.SystemVersion, "capabilities": []string{"hdmi_view", "native_mjpeg"}}
+	caps := []string{"hdmi_view", "native_mjpeg", "browser_ocr", "app_identity", "readonly_api", "app_diagnostics", "log_level", "screenshots", "capture_modes"}
+	if profile.VNCRPC != nil {
+		caps = append(caps, "view_only_vnc")
+	}
+	if OpenWrtWakeAvailable() {
+		caps = append(caps, "wake_on_lan")
+	}
+	return map[string]any{"onboarding": currentIdentity.Load().Onboarding, "name": currentIdentity.Load().Name, "sku": GetDeviceSKU(), "deviceId": GetDeviceID(), "platform": "openwrt", "revision": ProfileRevision, "upstreamRevision": ProfileBaseRevision, "appVersion": ProfileAppVersion, "systemVersion": profile.SystemVersion, "capabilities": caps}
 }
 
 // Main is the platform-specific entry into the root github.com/jetkvm/kvm
@@ -78,21 +96,22 @@ func OpenWrtMetadata() map[string]any {
 func Main(opts OpenWrtOptions) (*OpenWrtConsole, error) {
 	consoleLock.Lock()
 	defer consoleLock.Unlock()
-	if opts.DeviceID == "" || opts.ConfigPath == "" || opts.SKU == "" {
-		return nil, errors.New("missing OpenWrt identity or config path")
+	if opts.ConfigPath == "" || opts.SKU == "" {
+		return nil, errors.New("missing OpenWrt config path or SKU")
 	}
-	if cost, e := bcrypt.Cost([]byte(opts.PasswordHash)); e != nil || cost < bcrypt.MinCost || cost > 14 {
-		return nil, errors.New("invalid provisioned bcrypt verifier")
+	identity, err := initOpenWrtIdentity(opts)
+	if err != nil {
+		return nil, err
 	}
 	c := &Config{LocalAuthIdleMinutes: 480}
 	f, err := os.Open(opts.ConfigPath)
 	if err == nil {
 		defer f.Close()
 		st, e := f.Stat()
-		if e != nil || !st.Mode().IsRegular() || st.Size() > 8192 || st.Mode().Perm()&0077 != 0 {
+		if e != nil || !st.Mode().IsRegular() || st.Size() > 65536 || st.Mode().Perm()&0077 != 0 {
 			return nil, errors.New("invalid profile state file")
 		}
-		dec := json.NewDecoder(io.LimitReader(f, 8193))
+		dec := json.NewDecoder(io.LimitReader(f, 65537))
 		dec.DisallowUnknownFields()
 		if e = dec.Decode(c); e != nil {
 			return nil, fmt.Errorf("read profile state: %w", e)
@@ -108,10 +127,24 @@ func Main(opts OpenWrtOptions) (*OpenWrtConsole, error) {
 		return nil, errors.New("invalid local auth idle timeout")
 	}
 	c.LocalAuthMode = "password"
-	c.HashedPassword = opts.PasswordHash
+	c.HashedPassword = identity.Verifier
+	currentIdentity.Store(identity)
+	if opts.APICredentialGeneration == nil {
+		opts.APICredentialGeneration = OpenWrtCredentialGeneration
+	}
 	profile = opts
 	configPath = opts.ConfigPath
 	config = c
+	if c.DefaultLogLevel == "" {
+		c.DefaultLogLevel = "WARN"
+	}
+	if !loadOpenWrtLogLevel(c.DefaultLogLevel) {
+		return nil, errors.New("invalid app log level")
+	}
+	apiLastUsed = map[string]time.Time{}
+	if err := checkStoredTokens(c.APIAccess.Tokens); err != nil {
+		return nil, err
+	}
 	localAuthLastActivity.Store(0)
 	expiredLocalAuthToken = ""
 	// One core per serving process; reinitialization in tests also stops the
@@ -131,6 +164,8 @@ func Main(opts OpenWrtOptions) (*OpenWrtConsole, error) {
 	g := r.Group("/")
 	g.Use(protectedMiddleware())
 	registerLocalConsoleProtected(g)
+	g.PUT("/auth/password-local", jsonBodyMiddleware(), handleUpdatePassword)
+	g.PUT("/flint/display-name", jsonBodyMiddleware(), setOpenWrtDisplayName)
 	g.GET("/flint/platform", func(c *gin.Context) { c.JSON(200, OpenWrtMetadata()) })
 	g.POST("/flint/rpc", jsonBodyMiddleware(), openWrtRPC)
 	return &OpenWrtConsole{r}, nil
@@ -162,7 +197,46 @@ func openWrtRPC(c *gin.Context) {
 		return
 	}
 	var v any
+	if val, handled, err := openWrtTokenManagement(r.Method, r.Params); handled {
+		if err != nil {
+			c.JSON(200, JSONRPCResponse{JSONRPC: "2.0", ID: r.ID, Error: gin.H{"code": -32602, "message": err.Error()}})
+		} else {
+			c.JSON(200, JSONRPCResponse{JSONRPC: "2.0", ID: r.ID, Result: val})
+		}
+		return
+	}
 	switch r.Method {
+	case "getVNCState", "setVNCEnabled", "setVNCPassword":
+		if profile.VNCRPC == nil {
+			c.JSON(200, JSONRPCResponse{JSONRPC: "2.0", ID: r.ID, Error: gin.H{"code": -32601, "message": "VNC unavailable"}})
+			return
+		}
+		var err error
+		v, err = profile.VNCRPC(r.Method, r.Params)
+		if err != nil {
+			c.JSON(200, JSONRPCResponse{JSONRPC: "2.0", ID: r.ID, Error: gin.H{"code": -32001, "message": err.Error()}})
+			return
+		}
+
+	case "getVideoState":
+		if profile.VideoState == nil {
+			c.JSON(503, gin.H{"error": "capture unavailable"})
+			return
+		}
+		v = profile.VideoState()
+	case "getTLSState":
+		if profile.TLSInfo == nil {
+			c.JSON(503, JSONRPCResponse{JSONRPC: "2.0", ID: r.ID, Error: gin.H{"code": -32000, "message": "TLS details unavailable"}})
+			return
+		}
+		v = profile.TLSInfo
+	case "getWakeOnLanDevices", "setWakeOnLanDevices", "sendWOLMagicPacket":
+		out, e := portableWakeRPC(r)
+		if e != nil {
+			c.JSON(200, JSONRPCResponse{JSONRPC: "2.0", ID: r.ID, Error: gin.H{"code": -32000, "message": e.Error()}})
+			return
+		}
+		v = out
 	case "getDeviceID":
 		v, _ = rpcGetDeviceID()
 	case "getDeviceCapabilities":

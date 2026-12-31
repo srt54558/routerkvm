@@ -15,7 +15,10 @@ import { useNetworkStateStore, type VncState, type VncViewer } from "@hooks/stor
 import { useVncState } from "@hooks/useVncState";
 import { m } from "@localizations/messages.js";
 
-const passwordMaxLength = 8;
+const portable = import.meta.env.VITE_FLINT_VIEW_ONLY === "1";
+const passwordMaxLength = portable ? 72 : 8;
+const portableDescription =
+  "View only over an SSH tunnel. Requires a VNC viewer supporting VeNCrypt X509Plain and Tight JPEG. Verify the TLS certificate; use a separate 12–72 character VNC password.";
 const valueText = "text-sm leading-5 text-ink-muted md:text-[13px]";
 
 function viewerDetail(viewer: VncViewer) {
@@ -64,7 +67,7 @@ export default function SettingsAccessVncRoute() {
   if (unavailable) return <Navigate to="../.." replace />;
 
   if (state === null) {
-    return <SettingsPageHeader title={m.vnc_title()} description={m.vnc_description()} />;
+    return <SettingsPageHeader title={m.vnc_title()} description={portable ? portableDescription : m.vnc_description()} />;
   }
 
   const setEnabled = (enabled: boolean) => run("enable", "setVNCEnabled", { enabled });
@@ -90,6 +93,7 @@ export default function SettingsAccessVncRoute() {
         autoComplete="off"
         autoFocus
         maxLength={passwordMaxLength}
+        minLength={portable ? 12 : 1}
         pattern="[ -~]*"
         label={m.vnc_password_label({ max: passwordMaxLength })}
         value={password}
@@ -113,7 +117,7 @@ export default function SettingsAccessVncRoute() {
       />
     </form>
   );
-  const host = isOnDevice ? window.location.hostname : deviceAddress;
+  const host = portable ? "127.0.0.1" : isOnDevice ? window.location.hostname : deviceAddress;
   const address =
     host &&
     (host.includes(":") && !host.startsWith("[")
@@ -124,7 +128,7 @@ export default function SettingsAccessVncRoute() {
     <>
       <SettingsPageHeader
         title={m.vnc_title()}
-        description={m.vnc_description()}
+        description={portable ? portableDescription : m.vnc_description()}
         action={
           state.enabled &&
           !state.error &&
@@ -139,12 +143,12 @@ export default function SettingsAccessVncRoute() {
       <SettingsSection>
         <SettingsItem
           title={m.vnc_enable_title()}
-          description={m.vnc_enable_description({ port: state.port })}
+          description={portable ? "Listens only on the router's loopback interface when enabled. Turns off on app restart." : m.vnc_enable_description({ port: state.port })}
         >
           <Switch
             aria-label={m.vnc_enable_title()}
             checked={state.enabled || form === "enable"}
-            disabled={isBusy}
+            disabled={isBusy || (portable && state.port === 0)}
             onChange={e => {
               if (form === "enable") closeForm();
               else if (e.target.checked && !state.vncPassword) setForm("enable");
@@ -156,6 +160,9 @@ export default function SettingsAccessVncRoute() {
           />
         </SettingsItem>
         {form === "enable" && passwordForm}
+        {portable && state.enabled && <SettingsItem title="SSH port forwarding" description="Keep the tunnel open and connect your VNC viewer to its local port. Pin the same router certificate used for the console.">
+          <CopyField value={`ssh -N -L 127.0.0.1:${state.port}:127.0.0.1:${state.port} root@${window.location.hostname}`} testId="vnc-tunnel-command" />
+        </SettingsItem>}
         {state.enabled && address && (
           <SettingsItem title={m.vnc_address()}>
             <CopyField value={address} testId="vnc-address-copy" />

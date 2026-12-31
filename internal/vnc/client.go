@@ -227,6 +227,9 @@ func (c *client) run() error {
 	}
 
 	input := c.server.opts.Input
+	if input == nil {
+		return err
+	} // View-only; no target input backend.
 	for _, report := range c.keyboard.ReleaseAll() {
 		input.Keyboard(report.Modifier, report.Keys[:])
 	}
@@ -304,6 +307,10 @@ func (c *client) readLoop() error {
 			server.mu.Lock()
 			before, quality := c.mode(server.screen), c.encodings.quality
 			c.encodings = parseEncodings(list)
+			if server.opts.Input == nil {
+				c.encodings.extendedKey = false
+				c.encodings.ledState = false
+			}
 			modeChanged := c.mode(server.screen) != before
 			if modeChanged {
 				c.clearQueueLocked()
@@ -329,6 +336,10 @@ func (c *client) readLoop() error {
 			}
 			incremental := buf[0]
 			server.mu.Lock()
+			if server.opts.TightJPEGOnly && c.mode(server.screen) != ModeJPEG {
+				server.mu.Unlock()
+				return errors.New("view-only capture requires Tight JPEG encoding")
+			}
 			first := !c.started
 			c.started, c.requested = true, true
 			c.requestedFlag.Store(true)
@@ -394,6 +405,9 @@ func (c *client) readLoop() error {
 }
 
 func (c *client) key(down bool, keysym, scancode uint32) {
+	if c.server.opts.Input == nil {
+		return
+	}
 	server := c.server
 	var reports []Report
 	handled := false
@@ -413,6 +427,9 @@ func (c *client) key(down bool, keysym, scancode uint32) {
 }
 
 func (c *client) pointer(mask byte, x, y int) {
+	if c.server.opts.Input == nil {
+		return
+	}
 	server := c.server
 	width, height := c.getDims()
 
@@ -493,6 +510,9 @@ func (c *client) plan() (update, bool, error) {
 	if !c.requested {
 		c.requestedFlag.Store(false)
 		return plan, false, nil
+	}
+	if server.opts.TightJPEGOnly && plan.mode != ModeJPEG {
+		return plan, false, errors.New("view-only capture requires Tight JPEG encoding")
 	}
 	if screen.Width != c.width || screen.Height != c.height {
 		if !c.encodings.desktopSize {

@@ -1,3 +1,4 @@
+import { flintProfile } from "@/flint/transport";
 import { ArrowUpRightIcon } from "@phosphor-icons/react/ArrowUpRight";
 import { CheckIcon } from "@phosphor-icons/react/Check";
 import { CheckCircleIcon } from "@phosphor-icons/react/CheckCircle";
@@ -183,7 +184,7 @@ function addressLabels(addresses: AgentAddress[]) {
   );
 }
 
-const capabilities = [
+const capabilities = flintProfile ? ["See the original screen capture"] : [
   "See the screen",
   "Type and click",
   "Power on, off and reset",
@@ -605,7 +606,7 @@ function ConnectFlow({
         summary={selectedRole?.title}
       >
         <div className="space-y-2">
-          {roles.map(option => (
+          {roles.filter(option => !flintProfile || option.value === "view").map(option => (
             <button
               key={option.value}
               type="button"
@@ -732,7 +733,7 @@ function ConnectFlow({
                     Local network only
                   </div>
                   <div className="text-xs text-ink-muted">
-                    Run this on a computer in the same network as the JetKVM.
+                    Run this on a computer on the same local network.
                   </div>
                 </div>
               </div>
@@ -807,7 +808,7 @@ export default function AgentAccessSettings({
     <>
       <SettingsPageHeader
         title="Agents and API"
-        description="Let an AI agent or your own code see and operate the connected computer."
+        description={flintProfile ? "Allow read-only screenshots and status queries with a scoped token." : "Let an AI agent or your own code see and operate the connected computer."}
       />
 
       <SettingsSection>

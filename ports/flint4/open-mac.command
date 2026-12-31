@@ -9,7 +9,7 @@ if [[ ! -f "$candidate/password.txt" ]]; then candidate="$(dirname "$0")/../../.
 url=https://10.20.10.1:9443
 /usr/bin/curl --noproxy '*' --cacert "$candidate/router-viewer.crt" --silent --show-error --fail --max-time 4 "$url/device/status" >/dev/null
 tr -d '\n' < "$candidate/password.txt" | /usr/bin/pbcopy
-printf '%s\n' 'JetKVM password copied. Paste it into the local login form.' 'On first connection compare the certificate SHA-256 fingerprint:'
+printf '%s\n' 'RouterKVM password copied. Paste it into the local login form.' 'On first connection compare the certificate SHA-256 fingerprint:'
 /usr/bin/openssl x509 -in "$candidate/router-viewer.crt" -noout -fingerprint -sha256
 /usr/bin/open "$url/"
 

@@ -25,7 +25,8 @@ import (
 // Runs the actual OpenWrt-target Go application, real auth/config and frontend.
 // Only the USB source is synthetic. No router, network service or real user data.
 func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
-	if os.Getenv("FLINT_BROWSER_GATE") != "1" {
+	toolsGate := os.Getenv("FLINT_TOOLS_BROWSER_GATE") == "1"
+	if os.Getenv("FLINT_BROWSER_GATE") != "1" && !toolsGate {
 		t.Skip("opt in: requires built device UI and local test browser")
 	}
 	wd, e := os.Getwd()
@@ -34,6 +35,9 @@ func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
 	}
 	repo := filepath.Clean(filepath.Join(wd, "../../.."))
 	dir := t.TempDir()
+	if e := os.Chmod(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
 	// macOS sockaddr_un paths are short; a private random directory avoids the long test path.
 	sd, e := os.MkdirTemp("/tmp", "jet-ui-")
 	if e != nil {
@@ -61,6 +65,14 @@ func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
 		}
 		testframes = append(testframes, b.Bytes())
 	}
+	if toolsGate {
+		// Generated fixture only: one known text line between two distractors.
+		b, err := os.ReadFile(filepath.Join(wd, "testdata/ocr-selection.jpg"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		testframes = [][]byte{b}
+	}
 	go func() {
 		for {
 			c, err := usb.Accept()
@@ -69,8 +81,12 @@ func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
 			}
 			go func(c net.Conn) {
 				defer c.Close()
+				if _, e := readModeRequest(c); e != nil {
+					return
+				}
+				sendACK(c, 666666)
 				for i := 0; ; i++ {
-					b := testframes[i%2]
+					b := testframes[i%len(testframes)]
 					var l [4]byte
 					binary.BigEndian.PutUint32(l[:], uint32(len(b)))
 					if _, e := c.Write(l[:]); e != nil {
@@ -85,11 +101,18 @@ func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
 		}
 	}()
 	h := newHub(sock)
+	h.wanted = CaptureMode{640, 360, 15}
+	if toolsGate {
+		h.wanted = CaptureMode{960, 540, 15}
+	}
 	hash, e := bcrypt.GenerateFromPassword([]byte("local-fixture-password"), bcrypt.MinCost)
 	if e != nil {
 		t.Fatal(e)
 	}
 	srv := httptest.NewUnstartedServer(nil)
+	if e := kvm.ProvisionOpenWrtIdentity(filepath.Join(dir, "kvm_config.json"), string(hash), "offline-native-fixture", "Offline Flint fixture"); e != nil {
+		t.Fatal(e)
+	}
 	a, e := newApp(h, filepath.Join(repo, "static"), srv.Listener.Addr().String(), "127.0.0.0/8", kvm.OpenWrtOptions{ConfigPath: filepath.Join(dir, "kvm_config.json"), PasswordHash: string(hash), DeviceID: "offline-native-fixture", Name: "Offline Flint fixture", SKU: "gl-be14000", SystemVersion: "OpenWrt fixture"})
 	if e != nil {
 		t.Fatal(e)
@@ -103,7 +126,11 @@ func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "node", filepath.Join(repo, "ports/flint4/verify-console.cjs"))
+	script := "verify-console.cjs"
+	if toolsGate {
+		script = "verify-tools.cjs"
+	}
+	cmd := exec.CommandContext(ctx, "node", filepath.Join(repo, "ports/flint4", script))
 	cmd.Env = append(os.Environ(), "FLINT_TEST_URL="+srv.URL, "FLINT_TEST_CERT="+cert, "CANDIDATE_UI=0")
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

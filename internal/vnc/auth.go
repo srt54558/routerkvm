@@ -38,6 +38,12 @@ type Authenticator interface {
 	RecordFailure(ip string)
 }
 
+// TLSPlainAuthenticator opts into the encrypted-only RFB profile. It never
+// accepts a classic VNC challenge, and needs only a salted verifier at rest.
+type TLSPlainAuthenticator interface {
+	VerifyTLSPlain(ip string, password []byte) bool
+}
+
 type handshake struct {
 	conn    net.Conn
 	rw      *bufio.ReadWriter
@@ -125,6 +131,25 @@ func (h *handshake) authenticate() error {
 	if h.auth.Locked(h.ip) {
 		return h.refuse(errLocked)
 	}
+	if _, only := h.auth.(TLSPlainAuthenticator); only {
+		if h.tls == nil || h.minor < 7 {
+			return h.refuse(errNoMethod)
+		}
+		if _, err := h.rw.Write([]byte{1, securityVeNCrypt}); err != nil {
+			return err
+		}
+		if err := h.rw.Flush(); err != nil {
+			return err
+		}
+		chosen, err := h.rw.ReadByte()
+		if err != nil {
+			return err
+		}
+		if chosen != securityVeNCrypt {
+			return errNoMethod
+		}
+		return h.vencrypt("")
+	}
 	vncPassword := h.auth.VNCPassword()
 	if vncPassword == "" {
 		return h.refuse(errNoMethod)
@@ -209,6 +234,10 @@ func (h *handshake) vencrypt(vncPassword string) error {
 	// A viewer that takes the first subtype it knows asks for the password
 	// only. The plain subtype also asks for a user name, which is not used.
 	subtypes := []uint32{vencryptX509VNC, vencryptX509Plain}
+	plain, only := h.auth.(TLSPlainAuthenticator)
+	if only {
+		subtypes = []uint32{vencryptX509Plain}
+	}
 	_ = h.rw.WriteByte(0)
 	_ = h.rw.WriteByte(byte(len(subtypes)))
 	if err := binary.Write(h.rw, binary.BigEndian, subtypes); err != nil {
@@ -261,6 +290,14 @@ func (h *handshake) vencrypt(vncPassword string) error {
 	}
 	if h.auth.Locked(h.ip) {
 		return errLocked
+	}
+	if only {
+		valid := plain.VerifyTLSPlain(h.ip, credentials[lengths[0]:])
+		clear(credentials)
+		if !valid {
+			return errAuthFailed
+		}
+		return nil
 	}
 	if subtle.ConstantTimeCompare(credentials[lengths[0]:], []byte(vncPassword)) != 1 {
 		return errAuthFailed

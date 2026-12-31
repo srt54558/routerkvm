@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"image"
-	"image/jpeg"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -75,13 +74,15 @@ type Input interface {
 }
 
 type Options struct {
-	Name    func() string
-	Auth    Authenticator
-	TLS     *tls.Config
-	Video   Video
-	Input   Input
-	Changed func()
-	Logger  *zerolog.Logger
+	// When set, never decode/encode a source JPEG for a raw-only client.
+	TightJPEGOnly bool
+	Name          func() string
+	Auth          Authenticator
+	TLS           *tls.Config
+	Video         Video
+	Input         Input
+	Changed       func()
+	Logger        *zerolog.Logger
 }
 
 type ClientInfo struct {
@@ -339,7 +340,7 @@ func (s *Server) SetCoexistence(active bool) {
 }
 
 func (s *Server) PushJPEG(data []byte) {
-	config, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	config, err := jpegConfig(data)
 	if err != nil {
 		return
 	}
@@ -369,7 +370,7 @@ func (s *Server) PushJPEGFrame(fb FrameBuffer) {
 	}
 	width, height := fb.FrameSize()
 	if width <= 0 || height <= 0 {
-		config, err := jpeg.DecodeConfig(bytes.NewReader(data))
+		config, err := jpegConfig(data)
 		if err != nil {
 			return
 		}
@@ -514,6 +515,9 @@ func (s *Server) publishLocked(frame *jpegFrame) *jpegFrame {
 }
 
 func (s *Server) showPlaceholder() {
+	if s.opts.TightJPEGOnly {
+		return
+	}
 	s.mu.Lock()
 	screen := s.screen
 	needed := !screen.Signal && len(s.clients) > 0 && s.frame == nil
@@ -683,6 +687,13 @@ func (s *Server) handle(conn net.Conn, ip string) {
 	s.mu.Lock()
 	c.clearQueueLocked()
 	delete(s.clients, c)
+	if s.opts.TightJPEGOnly && len(s.clients) == 0 {
+		// Do not hand a subsequent connection the previous capture session.
+		old := s.frame
+		s.frame = nil
+		old.release()
+		s.screen.Signal = false
+	}
 	s.recountClientsLocked()
 	s.mu.Unlock()
 	s.apply(false)

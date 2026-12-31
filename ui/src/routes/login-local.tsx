@@ -36,6 +36,11 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
     });
 
     if (response.ok) {
+      if (import.meta.env.VITE_FLINT_VIEW_ONLY === "1") {
+        const profile = await api.GET("/flint/platform");
+        if (profile.ok && (await profile.json()).onboarding)
+          return redirect("/settings/access/local-auth?first=1");
+      }
       return redirect("/");
     } else if (response.status === 429) {
       // Rate limited - extract retry time from response
@@ -63,8 +68,8 @@ export default function LoginLocalRoute() {
     <FlowPage
       title={m.login_welcome_back()}
       sku={sku ?? "jetkvm"}
-      description={m.login_enter_password_description()}
-      footer={import.meta.env.VITE_FLINT_VIEW_ONLY === "1" ? <span>Flint 4 · Local, view-only console</span> :
+      description={import.meta.env.VITE_FLINT_VIEW_ONLY === "1" ? "Enter your RouterKVM password to view the connected computer." : m.login_enter_password_description()}
+      footer={import.meta.env.VITE_FLINT_VIEW_ONLY === "1" ? <span>RouterKVM · Local, view-only console</span> :
         <ExtLink
           href="https://jetkvm.com/docs/networking/local-access#reset-password"
           className="hover:underline"

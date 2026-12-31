@@ -1,0 +1,89 @@
+{
+  "features": [
+    {
+      "id": "local_console",
+      "methods": [
+        "getDeviceID",
+        "getDeviceCapabilities",
+        "getLocalVersion",
+        "getLocalAuthSessionTimeout",
+        "setLocalAuthSessionTimeout"
+      ],
+      "settings": [
+        "general",
+        "video",
+        "access",
+        "appearance"
+      ]
+    },
+    {
+      "id": "browser_ocr",
+      "methods": [],
+      "settings": []
+    },
+    {
+      "id": "wake_on_lan",
+      "methods": [
+        "getWakeOnLanDevices",
+        "setWakeOnLanDevices",
+        "sendWOLMagicPacket"
+      ],
+      "settings": []
+    },
+    {
+      "id": "capture_modes",
+      "methods": [
+        "getVideoState"
+      ],
+      "settings": []
+    },
+    {
+      "id": "app_identity",
+      "methods": [
+        "getTLSState"
+      ],
+      "settings": [
+        "access/local-auth"
+      ]
+    },
+    {
+      "id": "readonly_api",
+      "methods": [
+        "getApiAccess",
+        "setApiAccessEnabled",
+        "createApiToken",
+        "revokeApiToken"
+      ],
+      "settings": [
+        "access/agents"
+      ]
+    },
+    {
+      "id": "view_only_vnc",
+      "methods": [
+        "getVNCState",
+        "setVNCEnabled",
+        "setVNCPassword"
+      ],
+      "settings": [
+        "access/vnc"
+      ]
+    },
+    {
+      "id": "app_diagnostics",
+      "methods": [
+        "getDefaultLogLevel",
+        "setDefaultLogLevel",
+        "emitTestLog"
+      ],
+      "settings": [
+        "developer"
+      ]
+    },
+    {
+      "id": "screenshots",
+      "settings": [],
+      "methods": []
+    }
+  ]
+}

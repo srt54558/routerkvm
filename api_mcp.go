@@ -43,26 +43,6 @@ const (
 		"For exact text, use copy_text, paste_text and terminal; they need OS Services on the connected computer."
 )
 
-var mcpProtocolVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
-
-type mcpRequest struct {
-	ID     json.RawMessage `json:"id"`
-	Method string          `json:"method"`
-	Params json.RawMessage `json:"params"`
-}
-
-type mcpContent struct {
-	Type     string `json:"type"`
-	Text     string `json:"text,omitempty"`
-	Data     string `json:"data,omitempty"`
-	MimeType string `json:"mimeType,omitempty"`
-}
-
-type mcpResult struct {
-	Content []mcpContent `json:"content"`
-	IsError bool         `json:"isError,omitempty"`
-}
-
 type mcpArgs map[string]any
 
 type mcpTool struct {
@@ -95,10 +75,6 @@ func (a mcpArgs) text(name, fallback string) string {
 		return value
 	}
 	return fallback
-}
-
-func mcpText(text string) *mcpResult {
-	return &mcpResult{Content: []mcpContent{{Type: "text", Text: text}}}
 }
 
 // mcpImage is a screenshot with a text, and the screen elements when there
@@ -951,42 +927,5 @@ func handleAPIMCP(c *gin.Context) {
 		writeAPIError(c, nil, &apiError{Status: http.StatusBadRequest, Code: -32700, Message: "Send one JSON-RPC 2.0 request object with a method."})
 		return
 	}
-	if len(request.ID) == 0 || string(request.ID) == "null" {
-		c.Status(http.StatusAccepted)
-		return
-	}
-
-	var result any
-	switch request.Method {
-	case "initialize":
-		var params struct {
-			ProtocolVersion string `json:"protocolVersion"`
-		}
-		_ = json.Unmarshal(request.Params, &params)
-		version := mcpProtocolVersions[0]
-		if slices.Contains(mcpProtocolVersions, params.ProtocolVersion) {
-			version = params.ProtocolVersion
-		}
-		result = gin.H{
-			"protocolVersion": version,
-			"capabilities":    gin.H{"tools": gin.H{}},
-			"serverInfo":      gin.H{"name": "jetkvm", "title": "JetKVM", "version": builtAppVersion},
-			"instructions":    mcpInstructions,
-		}
-	case "ping":
-		result = gin.H{}
-	case "tools/list":
-		result = gin.H{"tools": mcpToolList(token)}
-	case "tools/call":
-		toolResult, apiErr := mcpCallTool(token, request.Params)
-		if apiErr != nil {
-			c.JSON(http.StatusOK, gin.H{"jsonrpc": "2.0", "id": request.ID, "error": gin.H{"code": apiErr.Code, "message": apiErr.Message}})
-			return
-		}
-		result = toolResult
-	default:
-		c.JSON(http.StatusOK, gin.H{"jsonrpc": "2.0", "id": request.ID, "error": gin.H{"code": -32601, "message": "Method not found: " + strconv.Quote(request.Method)}})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"jsonrpc": "2.0", "id": request.ID, "result": result})
+	serveMCPProtocol(c, request, "jetkvm", "JetKVM", builtAppVersion, mcpInstructions, func() []gin.H { return mcpToolList(token) }, func(raw json.RawMessage) (*mcpResult, *apiError) { return mcpCallTool(token, raw) })
 }

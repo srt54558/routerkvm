@@ -12,7 +12,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"fmt"
+
 	kvm "github.com/jetkvm/kvm"
 	"log"
 	"net"
@@ -27,11 +27,10 @@ import (
 	"time"
 )
 
-const base = "/opt/jetkvm-flint"
-const socket = "/var/run/jetkvm-flint/capture.sock"
-const host = "10.20.10.1:9443"
-const lan = "10.20.10.0/24"
-const webID = 64183
+const socket = "/var/run/routerkvm/capture.sock"
+
+var currentPlatform platformConfig
+
 const usbID = 64184
 
 func must(e error) {
@@ -41,9 +40,25 @@ func must(e error) {
 }
 func Run() {
 	if len(os.Args) != 2 {
-		log.Fatal("expected broker, launch, or serve")
+		log.Fatal("expected bootstrap, provision-new-auth, broker, launch, or serve")
 	}
+	if os.Args[1] == "bootstrap" {
+		must(bootstrap())
+		return
+	}
+	p, err := readPlatform(base + "/config/platform.json")
+	must(err)
+	currentPlatform = p
+	captureUSBIDs = p.captureIDs
 	switch os.Args[1] {
+	case "check-auth-rollback":
+		must(runAuthOp("_auth-check-rollback"))
+	case "_auth-check-rollback":
+		must(checkRollbackAsApp())
+	case "provision-auth", "provision-new-auth":
+		must(runProvision(os.Args[1] == "provision-auth"))
+	case "_provision-migrate", "_provision-fresh":
+		must(provisionAsApp(os.Args[1] == "_provision-migrate"))
 	case "broker":
 		must(broker())
 	case "launch":
@@ -64,14 +79,14 @@ func launch() error {
 	cfg := net.ListenConfig{Control: func(_, _ string, rc syscall.RawConn) error {
 		var x error
 		e := rc.Control(func(fd uintptr) {
-			x = syscall.SetsockoptString(int(fd), syscall.SOL_SOCKET, syscall.SO_BINDTODEVICE, "br-lan")
+			x = syscall.SetsockoptString(int(fd), syscall.SOL_SOCKET, syscall.SO_BINDTODEVICE, currentPlatform.Interface)
 		})
 		if e != nil {
 			return e
 		}
 		return x
 	}}
-	l, e := cfg.Listen(context.Background(), "tcp4", host)
+	l, e := cfg.Listen(context.Background(), "tcp4", currentPlatform.Address)
 	if e != nil {
 		return e
 	}
@@ -85,7 +100,7 @@ func launch() error {
 	if e = syscall.SetNonblock(int(f.Fd()), true); e != nil {
 		return e
 	}
-	cmd := exec.Command(base+"/bin/jetkvm-flint", "serve")
+	cmd := exec.Command(base+"/bin/routerkvm", "serve")
 	cmd.ExtraFiles = []*os.File{f}
 	cmd.SysProcAttr = childCred(webID)
 	cmd.Stderr = os.Stderr
@@ -118,60 +133,59 @@ func serve() error {
 		return e
 	}
 	defer l.Close()
-	if l.Addr().String() != host {
+	if l.Addr().String() != currentPlatform.Address {
 		return errors.New("wrong listen scope")
 	}
-	hash, e := os.ReadFile(base + "/config/password.bcrypt")
-	if e != nil {
-		return e
-	}
-	crt, e := os.ReadFile(base + "/config/server.crt")
-	if e != nil {
-		return e
-	}
-	id := sha256.Sum256(crt)
 	sys := "OpenWrt"
 	if ver, err := os.ReadFile("/etc/openwrt_version"); err == nil {
 		sys += " " + strings.TrimSpace(string(ver))
 	}
 	name, e := os.Hostname()
 	if e != nil || name == "" {
-		name = "Flint 4"
+		name = "RouterKVM"
 	}
-	opts := kvm.OpenWrtOptions{ConfigPath: base + "/config/userdata/kvm_config.json", PasswordHash: strings.TrimSpace(string(hash)), DeviceID: "flint-" + hex.EncodeToString(id[:8]), SKU: "gl-be14000", Name: name, SystemVersion: sys}
-	a, e := newApp(newHub(socket), base+"/static", host, lan, opts)
+	pair, err := tls.LoadX509KeyPair(base+"/config/server.crt", base+"/config/server.key")
+	if err != nil {
+		return err
+	}
+	leaf, err := kvm.InspectOpenWrtLeaf(pair.Certificate[0])
+	if err != nil {
+		return err
+	}
+	opts := kvm.OpenWrtOptions{TLSInfo: leaf, ConfigPath: base + "/config/userdata/kvm_config.json", SKU: currentPlatform.SKU, Name: name, SystemVersion: sys}
+	h := newHub(socket)
+	if err := h.loadModePreference(base + "/config/userdata/capture-mode.json"); err != nil {
+		log.Print("capture preference invalid, using default")
+	}
+	if currentPlatform.VNCPort != 0 {
+		vm, err := newViewVNC(h, base+"/config/userdata", currentPlatform.VNCPort, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}}, kvm.OpenWrtCredentialGeneration)
+		if err != nil {
+			return err
+		}
+		defer vm.Close()
+		opts.VNCRPC = vm.rpc
+	}
+	a, e := newApp(h, base+"/static", currentPlatform.Address, currentPlatform.Subnet, opts)
 	if e != nil {
 		return e
 	}
+	if currentPlatform.Discovery {
+		stop, err := a.startDiscovery(currentPlatform.Interface)
+		if err != nil {
+			log.Print("RouterKVM discovery unavailable")
+		} else {
+			defer stop()
+		}
+	}
+	if stop, err := a.startMQTT(base + "/config/mqtt.json"); err != nil {
+		log.Print("RouterKVM MQTT disabled: check app configuration")
+	} else {
+		defer stop()
+	}
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
-	s := &http.Server{Protocols: protocols, WriteTimeout: 8 * time.Second, Handler: a, MaxHeaderBytes: 16384, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, IdleTimeout: 30 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
-	return s.ServeTLS(&limitedListener{Listener: l, slots: make(chan struct{}, 32)}, base+"/config/server.crt", base+"/config/server.key")
-}
-func usbPath() (string, error) {
-	nodes, e := filepath.Glob("/sys/bus/usb/devices/*")
-	if e != nil {
-		return "", e
-	}
-	val := func(dir, name string) string {
-		b, _ := os.ReadFile(filepath.Join(dir, name))
-		return strings.TrimSpace(string(b))
-	}
-	for _, d := range nodes {
-		if val(d, "idVendor") != "1de1" || val(d, "idProduct") != "f105" {
-			continue
-		}
-		bus, e := strconv.Atoi(val(d, "busnum"))
-		if e != nil || bus < 1 || bus > 999 {
-			continue
-		}
-		num, e := strconv.Atoi(val(d, "devnum"))
-		if e != nil || num < 1 || num > 127 {
-			continue
-		}
-		return fmt.Sprintf("/dev/bus/usb/%03d/%03d", bus, num), nil
-	}
-	return "", errors.New("capture unplugged")
+	s := &http.Server{Protocols: protocols, WriteTimeout: 8 * time.Second, Handler: a, MaxHeaderBytes: 16384, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, IdleTimeout: 30 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}}}
+	return s.ServeTLS(&limitedListener{Listener: l, slots: make(chan struct{}, 32)}, "", "")
 }
 func broker() error {
 	if os.Geteuid() != 0 {
@@ -236,12 +250,29 @@ func signalErr(c net.Conn, code byte) {
 }
 func capture(c *net.UnixConn) {
 	defer c.Close()
-	p, e := usbPath()
+	_ = c.SetReadDeadline(time.Now().Add(time.Second))
+	want, e := readModeRequest(c)
+	if e != nil {
+		signalErr(c, 5)
+		return
+	}
+	_ = c.SetReadDeadline(time.Time{})
+	d, e := findCaptureDevice()
 	if e != nil {
 		signalErr(c, 1)
 		return
 	}
-	fd, e := os.OpenFile(p, os.O_RDWR|syscall.O_NOFOLLOW, 0)
+	all, e := d.modes()
+	if e != nil {
+		signalErr(c, 5)
+		return
+	}
+	mode, ok := lookupMode(all, want)
+	if !ok {
+		signalErr(c, 5)
+		return
+	}
+	fd, e := os.OpenFile(d.path, os.O_RDWR|syscall.O_NOFOLLOW, 0)
 	if e != nil {
 		signalErr(c, 1)
 		return
@@ -261,7 +292,7 @@ func capture(c *net.UnixConn) {
 		return
 	}
 	defer out.Close()
-	cmd := exec.CommandContext(ctx, base+"/bin/ugreen-capture")
+	cmd := exec.CommandContext(ctx, base+"/bin/ugreen-capture", strconv.Itoa(int(mode.format)), strconv.Itoa(int(mode.frame)), strconv.FormatUint(uint64(mode.interval), 10))
 	cmd.ExtraFiles = []*os.File{fd}
 	cmd.Stdout = out
 	cmd.SysProcAttr = childCred(usbID)
@@ -275,10 +306,74 @@ func capture(c *net.UnixConn) {
 		case 3:
 			signalErr(c, 2)
 			return
+		case 9:
+			signalErr(c, 5)
+			return
 		case 7:
 			signalErr(c, 3)
 			return
 		}
 	}
 	signalErr(c, 4)
+}
+
+// No daemon startup calls this command. Drop all supplementary groups and the
+// root identity before examining any writable app paths. TLS private key never touched.
+func runProvision(migrate bool) error {
+	if os.Geteuid() != 0 {
+		return errors.New("use the trusted installer for local provisioning")
+	}
+	m := "_provision-fresh"
+	if migrate {
+		m = "_provision-migrate"
+	}
+	return runAuthOp(m)
+}
+func runAuthOp(m string) error {
+	if os.Geteuid() != 0 {
+		return errors.New("use the trusted installer for local provisioning")
+	}
+	cmd := exec.Command(base+"/bin/routerkvm", m)
+	cmd.SysProcAttr = childCred(webID)
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+func provisionAsApp(migrate bool) error {
+	if os.Geteuid() != webID || os.Getegid() != webID {
+		return errors.New("incorrect provisioning uid")
+	}
+	state := base + "/config/userdata/kvm_config.json"
+	if exists, e := kvm.OpenWrtIdentityProvisioned(state); e != nil || exists {
+		return e
+	}
+	// Root-provisioned seed/leaf are input only, never HTTP-writable.
+	h, e := os.ReadFile(base + "/config/password.bcrypt")
+	if e != nil {
+		return e
+	}
+	id := ""
+	if migrate {
+		c, e := os.ReadFile(base + "/config/server.crt")
+		if e != nil {
+			return e
+		}
+		s := sha256.Sum256(c)
+		id = "flint-" + hex.EncodeToString(s[:8])
+	}
+	name, e := os.Hostname()
+	if e != nil || name == "" {
+		name = "RouterKVM"
+	}
+	return kvm.ProvisionOpenWrtIdentity(base+"/config/userdata/kvm_config.json", strings.TrimSpace(string(h)), id, name)
+}
+
+func checkRollbackAsApp() error {
+	if os.Geteuid() != webID || os.Getegid() != webID {
+		return errors.New("incorrect check UID")
+	}
+	h, e := os.ReadFile(base + "/config/password.bcrypt")
+	if e != nil {
+		return e
+	}
+	return kvm.CheckOpenWrtLegacyRollback(base+"/config/userdata/kvm_config.json", strings.TrimSpace(string(h)))
 }

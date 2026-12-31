@@ -12,6 +12,7 @@ declare const process: {
     JETKVM_PROXY_URL: string;
     JETKVM_DEV_LOCALES?: string;
     USE_SSL: string;
+    VITE_FLINT_VIEW_ONLY?: string;
   };
 };
 
@@ -58,7 +59,9 @@ const oneLanguagePerPage: Plugin = {
     if (/\/localization\/paraglide\/messages\/[a-z-]+\.js$/.test(id)) {
       const index = readFileSync(resolve(id, "../_index.js"), "utf8");
       const renamed = index.match(/^export \{ \w+ as "\w+" \}/gm) ?? [];
-      return [readFileSync(id, "utf8"), ...renamed].join("\n");
+      const source = readFileSync(id, "utf8");
+      const messages = process.env.VITE_FLINT_VIEW_ONLY === "1" ? source.replaceAll("JetKVM", "RouterKVM") : source;
+      return [messages, ...renamed].join("\n");
     }
     if (!id.endsWith("/localization/paraglide/messages.js")) return;
     const { locales } = JSON.parse(readFileSync(`${inlangProject}/settings.json`, "utf8"));
@@ -123,6 +126,30 @@ export default defineConfig(({ mode, command }) => {
     oneLanguagePerPage,
     labDevice,
   ];
+
+  if (onDevice && command === "build" && process.env.VITE_FLINT_VIEW_ONLY === "1") {
+    plugins.push({
+      name: "flint-offline-ocr",
+      transformIndexHtml(html) {
+        return html.replaceAll("JetKVM", "RouterKVM")
+          .replace(/<svg\s+class="sk-logo"[\s\S]*?<\/svg>/, '<strong class="sk-logo">RouterKVM</strong>')
+          .replace(/<link[^>]+rel="(?:icon|shortcut icon|apple-touch-icon|manifest)"[^>]*>/g, "")
+          .replace("</head>", '<link rel="icon" href="/static/assets/routerkvm.svg" type="image/svg+xml" /></head>');
+      },
+      generateBundle() {
+        this.emitFile({ type: "asset", fileName: "assets/routerkvm.svg", source: readFileSync(resolve("src/flint/routerkvm.svg")) });
+        const files = {
+          "worker.min.js": "tesseract.js/dist/worker.min.js",
+          "tesseract-core-lstm.wasm.js": "tesseract.js-core/tesseract-core-lstm.wasm.js",
+          "eng.traineddata.gz": "@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz",
+          "LICENSE-engine.txt": "tesseract.js/LICENSE.md",
+          "LICENSE-core.txt": "tesseract.js-core/LICENSE",
+        };
+        for (const [file, input] of Object.entries(files))
+          this.emitFile({ type: "asset", fileName: "assets/flint-ocr/" + file, source: readFileSync(resolve("node_modules", input)) });
+      },
+    });
+  }
 
   if (useSSL) {
     plugins.push(basicSsl());

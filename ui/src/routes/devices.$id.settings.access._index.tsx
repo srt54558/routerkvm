@@ -88,6 +88,16 @@ export default function SettingsAccessIndexRoute() {
   }, []);
   const { send } = useJsonRpc(onEvent);
 
+  const [leaf,setLeaf]=useState<{mode:string;fingerprintSHA256:string;notAfter:string}|null>(null);
+  useEffect(()=>{
+    if(!flintProfile)return;
+    let active=true;
+    void send("getTLSState",{},(resp:JsonRpcResponse)=>{
+      if(active && !("error" in resp)) setLeaf(resp.result as {mode:string;fingerprintSHA256:string;notAfter:string});
+    });
+    return ()=>{active=false;};
+  },[send]);
+
   const tls = useCapability("tls");
   const [tlsCert, setTlsCert] = useState<string>("");
   const [tlsKey, setTlsKey] = useState<string>("");
@@ -288,11 +298,10 @@ export default function SettingsAccessIndexRoute() {
               : m.access_auth_mode_no_password()
           }
           action={
-            loaderData.authMode === "password" ? (
+            flintProfile ? undefined : loaderData.authMode === "password" ? (
               <Button
                 size="SM"
                 theme="light"
-                disabled={flintProfile}
                 text={m.access_disable_protection()}
                 onClick={() => {
                   navigateTo("./local-auth", { state: { init: "deletePassword" } });
@@ -315,12 +324,11 @@ export default function SettingsAccessIndexRoute() {
           <>
             <SettingsItem
               title={m.access_change_password_title()}
-              description={m.access_change_password_description()}
+              description={flintProfile ? "Changing the console password signs out other sessions and revokes API tokens and VNC credentials. Your router password stays the same." : m.access_change_password_description()}
               action={
                 <Button
                   size="SM"
                   theme="light"
-                  disabled={flintProfile}
                   text={m.access_change_password_button()}
                   onClick={() => {
                     navigateTo("./local-auth", { state: { init: "updatePassword" } });
@@ -345,7 +353,11 @@ export default function SettingsAccessIndexRoute() {
         )}
       </SettingsSection>
 
-      {tls && (
+      {flintProfile && <SettingsSection><SettingsItem title={m.access_https_mode_title()} description={<>
+        HTTPS is required. Certificate changes are managed by the app owner, not through this page.
+        {leaf && <span className="block break-all">Certificate: {leaf.mode} · expires {new Date(leaf.notAfter).toISOString().slice(0,10)}<br/>SHA-256: {leaf.fingerprintSHA256}</span>}
+      </>}/></SettingsSection>}
+      {!flintProfile && tls && (
         <SettingsSection>
           <SettingsItem
             title={m.access_https_mode_title()}

@@ -2,10 +2,12 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import notifications from "@/notifications";
+import { useFlintOcrImage } from "@/flint/ocr-frame";
+import { flintProfile, useFlintTransport } from "@/flint/transport";
 import { Panel } from "@components/Card";
 import { ConfirmDialog } from "@components/ConfirmDialog";
 import TextArea from "@components/TextArea";
-import { useVideoStore, useUiStore } from "@hooks/stores";
+import { useCapability, useVideoStore, useUiStore } from "@hooks/stores";
 import { m } from "@localizations/messages.js";
 
 interface Rect {
@@ -27,6 +29,13 @@ let cleanupTimer: ReturnType<typeof setTimeout> | null = null;
 
 async function initWorker() {
   const createWorker = await loadTesseract();
+  if (flintProfile) {
+    const root = "/static/assets/flint-ocr";
+    return createWorker("eng", 1, {
+      workerPath: root + "/worker.min.js", workerBlobURL: false,
+      corePath: root + "/tesseract-core-lstm.wasm.js", langPath: root,
+    });
+  }
   return createWorker("eng", 1);
 }
 
@@ -102,7 +111,7 @@ async function performOcr(canvas: HTMLCanvasElement): Promise<string> {
     .trim();
 }
 
-function captureRegion(videoEl: HTMLVideoElement, rect: Rect): HTMLCanvasElement {
+function captureRegion(videoEl: HTMLVideoElement | HTMLImageElement, rect: Rect): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = rect.width;
   canvas.height = rect.height;
@@ -117,7 +126,7 @@ function captureRegion(videoEl: HTMLVideoElement, rect: Rect): HTMLCanvasElement
  * object-contain letterboxing/pillarboxing.
  */
 function getVideoDisplayRect(
-  videoElement: HTMLVideoElement,
+  videoElement: HTMLVideoElement | HTMLImageElement,
   videoWidth: number,
   videoHeight: number,
 ) {
@@ -152,13 +161,16 @@ function getVideoDisplayRect(
 export default function OcrOverlay() {
   const { isOcrMode, setOcrMode } = useUiStore();
   const { width: videoWidth, height: videoHeight } = useVideoStore();
+  const flintCap = useCapability("browser_ocr");
+  const flintReady = useFlintTransport(s => s.localFrame && s.status === "streaming" && !s.paused);
+  const available = !flintProfile || (flintCap && flintReady);
 
   // Global keyboard shortcut: Ctrl+Shift+O (Cmd+Shift+O on Mac)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") {
         // Don't toggle if video isn't available
-        if (videoWidth === 0 || videoHeight === 0) return;
+        if (!available || videoWidth === 0 || videoHeight === 0) return;
         e.preventDefault();
         e.stopPropagation();
         setOcrMode(!isOcrMode);
@@ -167,18 +179,20 @@ export default function OcrOverlay() {
 
     document.addEventListener("keydown", handleKeyDown, { capture: true });
     return () => document.removeEventListener("keydown", handleKeyDown, { capture: true });
-  }, [isOcrMode, setOcrMode, videoWidth, videoHeight]);
+  }, [isOcrMode, setOcrMode, videoWidth, videoHeight, available]);
 
   return <AnimatePresence>{isOcrMode && <OcrOverlayContent key="ocr" />}</AnimatePresence>;
 }
 
 function OcrOverlayContent() {
   const {
-    videoElement,
+    videoElement: rtcVideo,
     containerElement,
     width: videoWidth,
     height: videoHeight,
   } = useVideoStore();
+  const image = useFlintOcrImage(s => s.image);
+  const videoElement = flintProfile ? image : rtcVideo;
   const { setOcrMode, setDisableVideoFocusTrap } = useUiStore();
 
   const mountedRef = useRef(true);

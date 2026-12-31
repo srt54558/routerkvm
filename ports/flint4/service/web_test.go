@@ -25,9 +25,15 @@ const testhost = "10.20.10.1:9443"
 func fixture(t *testing.T) *app {
 	t.Helper()
 	d := t.TempDir()
+	if e := os.Chmod(d, 0700); e != nil {
+		t.Fatal(e)
+	}
 	os.WriteFile(d+"/index.html", []byte("<script>test()</script>"), 0600)
 	s, e := bcrypt.GenerateFromPassword([]byte("test-secret"), bcrypt.MinCost)
 	if e != nil {
+		t.Fatal(e)
+	}
+	if e = kvm.ProvisionOpenWrtIdentity(d+"/config.json", string(s), "test-install", "test"); e != nil {
 		t.Fatal(e)
 	}
 	a, e := newApp(newHub(d+"/socket"), d, testhost, "10.20.10.0/24", kvm.OpenWrtOptions{ConfigPath: d + "/config.json", PasswordHash: string(s), DeviceID: "test-install", Name: "test", SKU: "gl-be14000"})
@@ -107,9 +113,11 @@ func TestNativeFramesAreUnmodifiedAndBounded(t *testing.T) {
 	h.clients[ch] = true
 	c, p := net.Pipe()
 	defer c.Close()
-	frame := []byte{255, 216, 1, 2, 3, 255, 217}
+	frame := testJPEG(t, 32, 24)
+	want := CaptureMode{32, 24, 15}
 	go func() {
 		defer p.Close()
+		sendACK(p, 666666)
 		for i := 0; i < 3; i++ {
 			var l [4]byte
 			binary.BigEndian.PutUint32(l[:], uint32(len(frame)))
@@ -117,20 +125,23 @@ func TestNativeFramesAreUnmodifiedAndBounded(t *testing.T) {
 			p.Write(frame)
 		}
 	}()
-	h.receive(c, 42)
+	h.receive(c, 42, want)
 	if len(ch) != 1 || h.status().Frames != 3 || !bytes.Equal(<-ch, frame) {
 		t.Fatal("latest-frame queue or JPEG bytes changed")
 	}
 	x, y := net.Pipe()
 	defer x.Close()
 	go func() { defer y.Close(); var v [4]byte; binary.BigEndian.PutUint32(v[:], maxFrame+1); y.Write(v[:]) }()
-	h.receive(x, 42)
+	h.receive(x, 42, want)
 	if h.status().State != "capture-error" {
 		t.Fatal("oversize accepted")
 	}
 }
 func TestLastViewerClosesSource(t *testing.T) {
 	d := t.TempDir()
+	if e := os.Chmod(d, 0700); e != nil {
+		t.Fatal(e)
+	}
 	sock := d + "/s"
 	l, e := net.Listen("unix", sock)
 	if e != nil {
@@ -146,6 +157,7 @@ func TestLastViewerClosesSource(t *testing.T) {
 		}
 		attached <- true
 		var b [1]byte
+		_, _ = readModeRequest(c)
 		_, e = c.Read(b[:])
 		c.Close()
 		closed <- e == io.EOF

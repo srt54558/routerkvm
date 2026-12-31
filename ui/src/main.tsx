@@ -347,9 +347,15 @@ if (import.meta.env.VITE_FLINT_VIEW_ONLY === "1") {
         { path: "settings", element: <SettingsRoute />, children: [
           { index: true, element: null },
           { path: "general", element: <SettingsGeneralIndexRoute /> },
-          { path: "access", element: <SettingsAccessIndexRoute />, loader:SettingsAccessIndexRoute.loader },
+          { path: "access", children: [
+            {index:true, element:<SettingsAccessIndexRoute />, loader:SettingsAccessIndexRoute.loader},
+            {path:"local-auth",element:<SettingsAccessLocalAuthRoute />}
+          ]},
           { path: "video", element: <SettingsVideoRoute /> },
           { path: "appearance", element: <SettingsAppearanceRoute /> },
+          { path: "developer", element: <SettingsDeveloperRoute /> },
+          { path: "access/agents", element: <SettingsAccessAgentsRoute /> },
+          { path: "access/vnc", element: <SettingsAccessVncRoute /> },
         ]},
       ]},
       { path:"*", element:<NotFoundPage/> },

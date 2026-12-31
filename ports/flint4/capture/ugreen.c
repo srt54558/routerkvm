@@ -24,20 +24,34 @@ static int ctrl(int get,int sel){
  struct {u8 type,req;u16 value,index,len;u32 timeout;void *p;} c={get?0xa1:0x21,get?0x81:1,sel<<8,1,26,1500,probe};
  return ioc(0xc0185500,&c);
 }
-static int run(void){
+static u32 number(const char *s,u32 max){
+ u32 x=0;if(!s||!*s)return 0;
+ while(*s){if(*s<'0'||*s>'9'||x>(max-(u32)(*s-'0'))/10)return 0;x=x*10+(*s++-'0');}
+ return x;
+}
+static int run(char **argv){
  // The privileged broker opens only the allowlisted usbfs node, then runs this
  // helper as a separate, unprivileged user with just that device on fd 3.
  fd=3;
  if(call(63,fd,(long)buf,18,0)!=18 || buf[8]!=0xe1 || buf[9]!=0x1d || buf[10]!=5 || buf[11]!=0xf1)return 2;
+ if(!argv[1]||!argv[2]||!argv[3]||argv[4])return 9;
+ u32 fmt=number(argv[1],255),idx=number(argv[2],255),t=number(argv[3],10000000);
+ if(!fmt||!idx||t<166666)return 9;
  int iface=1,r=ioc(0x8004550f,&iface);
  if(r<0){logn("claim ",r);return 3;}
- probe[0]=1;probe[2]=1;probe[3]=1;u32 t=666666;for(int j=0;j<4;j++) probe[4+j]=t>>(8*j);
+ probe[0]=1;probe[2]=fmt;probe[3]=idx;for(int j=0;j<4;j++) probe[4+j]=t>>(8*j);
  r=ctrl(0,1);if(r!=26){logn("set probe ",r);return 4;}
  r=ctrl(1,1);if(r!=26){logn("get probe ",r);return 5;}
+ u32 negotiated=probe[4]|(probe[5]<<8)|(probe[6]<<16)|((u32)probe[7]<<24);
+ // Some cameras round the 100-ns interval by one unit. Report what the
+ // camera returned, but never silently accept a different operating mode.
+ if(probe[2]!=fmt||probe[3]!=idx||negotiated+1<t||negotiated>t+1)return 9;
  unsigned max=probe[22]|(probe[23]<<8)|(probe[24]<<16)|((u32)probe[25]<<24);
  logn("frame index ",probe[3]);logn("max payload ",max);
  unsigned part=(max>=512 && max<=sizeof(buf))?max:16384;
  r=ctrl(0,2);if(r!=26){logn("commit ",r);return 6;}
+ // Reserved frame marker followed by the device-confirmed frame interval.
+ u8 ack[]={255,255,255,255,negotiated>>24,negotiated>>16,negotiated>>8,negotiated};out(1,ack,8);
  int continuation=0,fl=0,n=0,frames=0,old=-1,limit=0;
 
  for(unsigned i=0;!limit||frames<limit;i++){
@@ -50,9 +64,9 @@ static int run(void){
    off=buf[0];fl=buf[1];
    if(off<2 || off>r || off>64) {n=0;continue;}
   }
-  continuation=(r==part && part<max);
+  continuation=((unsigned)r==part && part<max);
   if((fl&1)!=old){n=0;old=fl&1;}
-  if((fl&64)||n+r-off>sizeof(frame)){n=0;continue;}
+  if((fl&64)||(unsigned)(n+r-off)>sizeof(frame)){n=0;continue;}
   for(int j=off;j<r;j++)frame[n++]=buf[j];
   if(!continuation && (fl&2)){
    if(n>=4 && frame[0]==255 && frame[1]==216 && frame[n-2]==255 && frame[n-1]==217){
@@ -65,5 +79,5 @@ static int run(void){
  }
  ioc(0x80045510,&iface);logn("frames ",frames);return 0;
 }
-__attribute__((used)) void main_start(char **argv){int rc=run();call(93,rc,0,0,0);}
+__attribute__((used)) void main_start(char **argv){int rc=run(argv);call(93,rc,0,0,0);}
 asm(".global _start\n_start:\nadd x0,sp,#8\nbl main_start\n");

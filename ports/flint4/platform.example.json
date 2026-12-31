@@ -1,0 +1,8 @@
+{
+  "managementAddress": "10.20.10.1:9443",
+  "managementSubnet": "10.20.10.0/24",
+  "managementInterface": "br-lan",
+  "sku": "gl-be14000",
+  "captureUsb": "1de1:f105",
+  "vncLoopbackPort": 5900
+}

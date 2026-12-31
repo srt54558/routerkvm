@@ -1,3 +1,5 @@
+//go:build !routerkvm_passthrough
+
 package vnc
 
 import (

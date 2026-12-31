@@ -29,12 +29,6 @@ const (
 	DefaultAPIURL = "https://api.jetkvm.com"
 )
 
-type WakeOnLanDevice struct {
-	Name        string `json:"name"`
-	MacAddress  string `json:"macAddress"`
-	BroadcastIP string `json:"broadcastIP,omitempty"`
-}
-
 // Constants for keyboard macro limits
 const (
 	MaxMacrosPerDevice = 25

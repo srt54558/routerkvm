@@ -1,3 +1,4 @@
+import { supportedFlintRPCNames } from "@/flint/capabilities";
 import { useCallback, useEffect } from "react";
 
 import { useRTCStore, useFailsafeModeStore } from "@hooks/stores";
@@ -92,7 +93,7 @@ export function useJsonRpc(
       if(import.meta.env.VITE_FLINT_VIEW_ONLY === "1"){
         const id=++requestCounter;
         const fail=(message:string,code:number)=>{callback?.({id,jsonrpc:"2.0",error:{message,code}});return false;};
-        if(!["getLocalVersion","getDeviceID","getDeviceCapabilities","getLocalAuthSessionTimeout","setLocalAuthSessionTimeout"].includes(method))return fail("Unavailable on this hardware profile",-32601);
+        if (!supportedFlintRPCNames.has(method)) return fail("Unavailable on this hardware profile", -32601);
         try{
           const r=await fetch("/flint/rpc",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,jsonrpc:"2.0",method,params})});
           if(!r.ok)return fail("Local RPC unavailable",-32001);

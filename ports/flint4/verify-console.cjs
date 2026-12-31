@@ -32,11 +32,22 @@ const pwd=offline?"local-fixture-password":fs.readFileSync(path.join(base,"Flint
  const buttons=()=>p.getByRole("button").evaluateAll(es=>es.filter(e=>e.getBoundingClientRect().width>0&& !e.closest('[inert]')).map(e=>[e.getAttribute("aria-label")||e.innerText,e.disabled]));
  console.log("Upstream toolbar+status actions",await buttons());
  const boxes=await p.getByRole("button").evaluateAll(es=>es.filter(e=>e.getBoundingClientRect().width>0&&!e.closest('[inert]')).map(e=>{const r=e.getBoundingClientRect();return [e.getAttribute("aria-label")||e.innerText, Math.round(r.x),Math.round(r.y),Math.round(r.width),Math.round(r.height)]}));console.log("Upstream layout coordinates",JSON.stringify(boxes)); const settings=p.getByRole("button",{name:"Settings",exact:true});if(!await settings.isEnabled())throw Error("Settings inaccessible");
- if(!mobile){const media=p.getByRole("button",{name:"Virtual media",exact:true});if(!await media.isDisabled())throw Error("Expected explicit USB media unavailability");}
+ if(!mobile){const media=p.getByRole("button",{name:"Virtual media",exact:true});if(await media.count()!==0)throw Error("Expected explicit USB media unavailability");}
+ const pause=p.getByRole("button",{name:"Pause video",exact:true});
+ await pause.click();await img.waitFor({state:"detached"});
+ await p.getByRole("button",{name:"Resume video",exact:true}).click();
+ await img.waitFor({state:"attached"});
  await p.getByRole("button",{name:"Connection",exact:true}).click();await p.getByText("Connection stats",{exact:true}).first().waitFor();await p.getByText("Direct HTTPS · LAN",{exact:true}).waitFor();console.log("Upstream connection sidebar/sheet reflects actual capture transport");
  const closeStats=p.getByRole("button",{name:/^close/i}).last();if(await closeStats.isVisible())await closeStats.click();else await p.getByRole("button",{name:"Connection",exact:true}).click();
- await settings.click();if(mobile){await p.getByRole("link",{name:/This JetKVM/}).first().click();}
+ await settings.click();if(mobile){await p.getByRole("link",{name:/RouterKVM/}).first().click();}
  await p.getByText("OpenWrt native build",{exact:false}).first().waitFor();
+ if(await p.getByText(/Factory reset|Reboot device|Automatic updates|Virtual keyboard|Keyboard and mouse/i).count())throw Error("Unavailable controls still visible");
+ if(!mobile){
+   await p.getByRole("link",{name:"Diagnostics",exact:true}).click();
+   await p.getByRole("button",{name:"Export JSON"}).waitFor();
+   await p.getByRole("link",{name:"Agents and API",exact:true}).click();
+   await p.getByText("Allow read-only screenshots",{exact:false}).waitFor();
+ }
  if(mobile){await p.getByRole("link",{name:"Settings",exact:true}).click();}
  await p.getByRole("link",{name:"Video",exact:true}).first().click();await p.getByTestId("video-scaling-select").waitFor();
  console.log("Original Video settings:",await p.getByTestId("video-scaling-select").innerText(),await p.getByText("Native JPEG frames",{exact:false}).count());

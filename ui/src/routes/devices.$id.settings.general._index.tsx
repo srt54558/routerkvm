@@ -1,3 +1,4 @@
+import { FlintDisplayName } from "@/flint/DisplayName";
 import { flintProfile } from "@/flint/transport";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
@@ -105,6 +106,17 @@ export default function SettingsGeneralRoute({
     });
   };
 
+  if (flintProfile) return (
+    <>
+      <SettingsPageHeader title="RouterKVM" description="Local HDMI console for GL.iNet routers" />
+      <FlintDisplayName />
+      <SettingsSection>
+        <SettingsItem title="Application" description="OpenWrt native build">{appVersion}</SettingsItem>
+        <SettingsItem title="Router software">{systemVersion}</SettingsItem>
+      </SettingsSection>
+    </>
+  );
+
   return (
     <>
       <SettingsPageHeader
@@ -112,12 +124,12 @@ export default function SettingsGeneralRoute({
         description={m.general_page_description()}
       />
 
-      <fieldset disabled={flintProfile} className="contents"><SettingsSection>
-        {flintProfile ? <SettingsItem title="JetKVM" description={<><span className="block">OpenWrt native build · GL-BE14000</span>{appVersion && <span className="block">{m.general_app_version({version:appVersion})}</span>}{systemVersion && <span className="block">{m.general_system_version({version:systemVersion})}</span>}<span className="block">Router updates and power are managed by GL.iNet.</span></>}/> : <DeviceUpdate
+      <SettingsSection>
+        <DeviceUpdate
           checkOnOpen={checkForUpdates}
           preRelease={devChannel}
           channelPending={devChannelPending}
-        />}
+        />
         <SettingsItem
           title={m.general_auto_update_title()}
           description={
@@ -177,7 +189,7 @@ export default function SettingsGeneralRoute({
         />
       </SettingsSection>
 
-      </fieldset>
+
       <ConfirmDialog
         open={rebootOpen}
         onClose={() => {

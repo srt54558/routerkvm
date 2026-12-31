@@ -1,3 +1,5 @@
+import { RouterBrand, RouterIllustration } from "@/flint/Brand";
+import { flintProfile } from "@/flint/transport";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
@@ -147,8 +149,8 @@ export function FlowPage({
         <div className="absolute inset-y-0 right-[calc(100%+1px)] hidden w-screen bg-canvas lg:block" />
         <header className="col-start-1 row-start-1 flex h-12 items-center justify-between px-6 sm:px-10 lg:h-20 lg:px-0">
           <Link to="/" className="shrink-0">
-            <img src={LogoBlueIcon} alt="JetKVM" className="h-6 lg:h-7 dark:hidden" />
-            <img src={LogoWhiteIcon} alt="JetKVM" className="hidden h-6 lg:h-7 dark:block" />
+            {flintProfile ? <RouterBrand /> : <><img src={LogoBlueIcon} alt="JetKVM" className="h-6 lg:h-7 dark:hidden" />
+            <img src={LogoWhiteIcon} alt="JetKVM" className="hidden h-6 lg:h-7 dark:block" /></>}
           </Link>
         </header>
         <main className="row-start-2 flex justify-center px-6 pt-8 pb-14 sm:px-10 lg:flex-1 lg:px-0 lg:pt-[clamp(2rem,16dvh,11rem)] lg:pb-16">
@@ -227,7 +229,7 @@ export function FlowPage({
         </div>
       )}
       <div className="col-start-2 row-start-1 hidden p-3 lg:block">
-        <Products sku={sku} enter={enter} keys={intro} />
+        {flintProfile ? <RouterIllustration /> : <Products sku={sku} enter={enter} keys={intro} />}
       </div>
     </div>
   );

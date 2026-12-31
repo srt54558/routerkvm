@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useFlintOcrImage } from "./ocr-frame";
 import { useNavigate } from "react-router";
 import { useVideoStore } from "@hooks/stores";
 import { VideoScreen,ScreenHeading } from "@components/VideoScreen";
@@ -8,6 +9,10 @@ import { useFlintTransport } from "./transport";
 // and are decoded by the client inside the real upstream console's video stage.
 export default function MjpegSurface({style}:{style:CSSProperties}){
  const ref=useRef<HTMLImageElement>(null), nav=useNavigate();
+ const attachImage = useCallback((image: HTMLImageElement | null) => {
+   ref.current = image;
+   useFlintOcrImage.setState({ image });
+ }, []);
  const paused=useFlintTransport(s=>s.paused), state=useFlintTransport(s=>s.status), local=useFlintTransport(s=>s.localFrame);
  const [hidden,setHidden]=useState(document.hidden),[attempt,retry]=useState(0),[viewId,setViewId]=useState("");
  const live=!hidden&&!paused, update=useFlintTransport.setState;
@@ -26,6 +31,6 @@ export default function MjpegSurface({style}:{style:CSSProperties}){
  },[live,attempt,nav,update]);
  const timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);useEffect(()=>()=>{if(timer.current)clearTimeout(timer.current)},[live,attempt]);
  const active=live&&state==="streaming"&&local;
- return <>{live&&viewId&&<img key={viewId} ref={ref} data-testid="flint-hdmi" src={"/flint/video.mjpeg?id="+viewId} alt="Live M6 Ultra HDMI" draggable={false} style={style} className="h-full w-full object-contain" onLoad={e=>update({localFrame:e.currentTarget.naturalWidth>0})} onError={()=>{update({localFrame:false});if(timer.current)clearTimeout(timer.current);timer.current=setTimeout(()=>retry(v=>v+1),1800)}}/>}
+ return <>{live&&viewId&&<img key={viewId} ref={attachImage} data-testid="flint-hdmi" src={"/flint/video.mjpeg?id="+viewId} alt="Live HDMI video" draggable={false} style={style} className="h-full w-full object-contain" onLoad={e=>update({localFrame:e.currentTarget.naturalWidth>0})} onError={()=>{update({localFrame:false});if(timer.current)clearTimeout(timer.current);timer.current=setTimeout(()=>retry(v=>v+1),1800)}}/>}
  {!active&&<div className="absolute inset-0"><VideoScreen><ScreenHeading large busy={live} title={paused?"Video paused":state==="device-busy"?"Capture device is busy":"Waiting for HDMI"} description={paused?"Resume video to reopen HDMI capture.":"The UGREEN opens on demand. Streaming resumes when a signal is available."}/></VideoScreen></div>}</>;
 }

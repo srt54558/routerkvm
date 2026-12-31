@@ -1,3 +1,4 @@
+import { RouterBrand } from "@/flint/Brand";
 import { DevicesIcon } from "@solar-icons/react/linear/devices";
 import { Logout2Icon } from "@solar-icons/react/linear/logout-2";
 import { UserCircleIcon } from "@solar-icons/react/linear/user-circle";
@@ -25,6 +26,7 @@ interface UserProps {
 
 export function NavbarBrand() {
   const isPhone = usePhoneLayout();
+  if (import.meta.env.VITE_FLINT_VIEW_ONLY === "1") return <RouterBrand compact={isPhone} />;
   return (
     <div className={cx("shrink-0 select-none", isPhone && "w-6 overflow-hidden")}>
       <img src={LogoBlueIcon} alt="JetKVM" className="h-6 max-w-none dark:hidden" />

@@ -190,7 +190,9 @@ export default function KvmIdRoute() {
       if(typeof p.systemVersion==="string")setSystemVersion(p.systemVersion);
       if(Array.isArray(p.capabilities))setCapabilities(p.capabilities.filter((x:unknown)=>typeof x==="string"));
     }).catch(()=>{});
-    return ()=>c.abort();
+    const renamed = (ev: Event) => {const n = (ev as CustomEvent<unknown>).detail; if(typeof n==="string") setDisplayHostname(n)};
+    window.addEventListener("flint-display-name",renamed);
+    return ()=>{c.abort();window.removeEventListener("flint-display-name",renamed)};
   },[setAppVersion,setSystemVersion,setCapabilities]);
 
 
@@ -816,7 +818,7 @@ export default function KvmIdRoute() {
   if (location.pathname.startsWith("/welcome/")) {
     return (
       <>
-        <title>JetKVM</title>
+        <title>{flintProfile ? "RouterKVM" : "JetKVM"}</title>
         <Outlet context={{ setupPeerConnection }} />
       </>
     );
@@ -824,7 +826,7 @@ export default function KvmIdRoute() {
 
   return (
     <>
-      <title>{displayHostname ? `${displayHostname} - JetKVM` : "JetKVM"}</title>
+      <title>{flintProfile ? [displayHostname, "RouterKVM"].filter(Boolean).join(" · ") : displayHostname ? `${displayHostname} - JetKVM` : "JetKVM"}</title>
       {!outlet && otaState.updating && (
         <AnimatePresence>
           <motion.div

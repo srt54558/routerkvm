@@ -45,6 +45,13 @@ export function useVncState() {
   }, [channel]);
 
   useEffect(refresh, [refresh]);
+  // This portable transport has no RTC state-event channel. Refresh only
+  // while the actual settings page is mounted.
+  useEffect(() => {
+    if (import.meta.env.VITE_FLINT_VIEW_ONLY !== "1") return;
+    const id = window.setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+    return () => window.clearInterval(id);
+  }, [refresh]);
 
   return { state, unavailable, refresh, apply, send };
 }

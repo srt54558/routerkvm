@@ -84,10 +84,16 @@ func TestUpstreamLocalConsoleContract(t *testing.T) {
 }
 func TestOpenWrtConfigSurvivesFreshCoreWithoutResurrectingSession(t *testing.T) {
 	d := t.TempDir()
+	if e := os.Chmod(d, 0700); e != nil {
+		t.Fatal(e)
+	}
 	os.WriteFile(filepath.Join(d, "index.html"), []byte("profile"), 0600)
 	p := filepath.Join(d, "kvm_config.json")
 	hash, _ := bcrypt.GenerateFromPassword([]byte("test-secret"), bcrypt.MinCost)
 	opts := kvm.OpenWrtOptions{ConfigPath: p, PasswordHash: string(hash), DeviceID: "install1", SKU: "gl-be14000", SystemVersion: "OpenWrt-test"}
+	if e := kvm.ProvisionOpenWrtIdentity(p, string(hash), "install1", "test"); e != nil {
+		t.Fatal(e)
+	}
 	newFixture := func() *app {
 		a, e := newApp(newHub(filepath.Join(d, "usb.sock")), d, testhost, "10.20.10.0/24", opts)
 		if e != nil {

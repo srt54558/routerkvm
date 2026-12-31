@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import notifications from "@/notifications";
+import { flintProfile } from "@/flint/transport";
 import { Panel } from "@components/Card";
 import { usePopoverClose } from "@components/Popover";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
@@ -24,7 +25,7 @@ export default function WakeOnLanModal() {
   const onSendMagicPacket = useCallback(
     (macAddress: string, broadcastIP?: string) => {
       setErrorMessage(null);
-      if (rpcDataChannel?.readyState !== "open") return;
+      if (!flintProfile && rpcDataChannel?.readyState !== "open") return;
 
       const params: Record<string, string> = { macAddress };
       if (broadcastIP) {

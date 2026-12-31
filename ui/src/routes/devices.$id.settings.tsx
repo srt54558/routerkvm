@@ -1,4 +1,5 @@
 import { flintProfile } from "@/flint/transport";
+import { flintAllowsSettings } from "@/flint/capabilities";
 import { ArrowLeftIcon } from "@phosphor-icons/react/ArrowLeft";
 import { CaretLeftIcon } from "@phosphor-icons/react/CaretLeft";
 import { GlobeHemisphereWestIcon } from "@phosphor-icons/react/GlobeHemisphereWest";
@@ -72,6 +73,7 @@ export default function SettingsRoute() {
   const vncAvailable = useVncState().state !== null;
   const osServices = useCapability("os_services");
   const appVersion = useDeviceStore(state => state.appVersion);
+  const offered = useDeviceStore(state => state.capabilities);
   const updateAvailable = useUpdateStore(state => state.updateAvailable);
   const contentRef = useRef<HTMLDivElement>(null);
   const section = location.pathname.split("/settings/")[1]?.replace(/\/$/, "") ?? "";
@@ -110,9 +112,9 @@ export default function SettingsRoute() {
     [
       {
         to: "general",
-        label: m.settings_this_jetkvm(),
+        label: flintProfile ? "RouterKVM" : m.settings_this_jetkvm(),
         icon: JetKVMMarkIcon,
-        image: DeviceImage,
+        image: flintProfile ? undefined : DeviceImage,
         detail: appVersion ? m.settings_version({ version: appVersion }) : undefined,
         notice: updateAvailable ? m.general_update_available_title() : undefined,
       },
@@ -183,7 +185,7 @@ export default function SettingsRoute() {
       { to: "appearance", label: m.settings_appearance(), icon: AppearanceIcon },
       {
         to: "developer",
-        label: m.settings_developer(),
+        label: flintProfile ? "Diagnostics" : m.settings_developer(),
         icon: DeveloperIcon,
         openIcon: DeveloperOpenIcon,
       },
@@ -222,7 +224,9 @@ export default function SettingsRoute() {
         </div>
 
         <SettingsSidebar
-          clusters={flintProfile ? clusters.map(group=>group.map(d=>({...d,disabled:!["general","video","appearance","access"].includes(d.to)}))) : clusters}
+          clusters={flintProfile ? clusters.map(group =>
+            group.filter(d => flintAllowsSettings(d.to, offered))
+          ).filter(group => group.length > 0) : clusters}
           active={provider ? remoteAccess.to : active?.to}
           panels={panels}
           list={!isWide}

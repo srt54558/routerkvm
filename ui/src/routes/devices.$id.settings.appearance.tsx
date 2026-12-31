@@ -1,3 +1,4 @@
+import { flintProfile } from "@/flint/transport";
 import { useMemo, useState } from "react";
 
 import notifications from "@/notifications";
@@ -104,7 +105,7 @@ export default function SettingsAppearanceRoute() {
             ))}
           </RadioThumbs>
         </SettingsItem>
-        <SettingsItem
+        {!flintProfile && <SettingsItem
           title={m.appearance_terminal_theme()}
           className="max-[450px]:[&_[role=radiogroup]]:max-w-48"
         >
@@ -119,8 +120,8 @@ export default function SettingsAppearanceRoute() {
               </RadioThumb>
             ))}
           </RadioThumbs>
-        </SettingsItem>
-        {!isPhone && (
+        </SettingsItem>}
+        {!flintProfile && !isPhone && (
           <SettingsItem title={m.virtual_keyboard_header()}>
             <RadioThumbs
               label={m.virtual_keyboard_header()}

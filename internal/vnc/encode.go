@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
-	"image/jpeg"
 	"io"
 )
 
@@ -334,18 +333,6 @@ func h264Keyframe(frame []byte) bool {
 		}
 	}
 	return false
-}
-
-func decodeFrame(data []byte) (*image.YCbCr, error) {
-	decoded, err := jpeg.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	frame, ok := decoded.(*image.YCbCr)
-	if !ok {
-		return nil, errors.New("JPEG is not a YCbCr image")
-	}
-	return frame, nil
 }
 
 func tileChanged(a, b *image.YCbCr, x0, y0, x1, y1 int) bool {

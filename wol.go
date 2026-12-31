@@ -3,8 +3,6 @@
 package kvm
 
 import (
-	"bytes"
-	"encoding/binary"
 	"fmt"
 	"net"
 
@@ -69,19 +67,4 @@ func rpcSendWOLMagicPacket(macAddress string, broadcastIP string) error {
 	wolPackets.Inc()
 
 	return nil
-}
-
-// createMagicPacket creates a Wake-on-LAN magic packet
-func createMagicPacket(mac net.HardwareAddr) []byte {
-	var buf bytes.Buffer
-
-	// Write 6 bytes of 0xFF
-	buf.Write(bytes.Repeat([]byte{0xFF}, 6))
-
-	// Write the target MAC address 16 times
-	for range 16 {
-		_ = binary.Write(&buf, binary.BigEndian, mac)
-	}
-
-	return buf.Bytes()
 }

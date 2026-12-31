@@ -198,6 +198,18 @@ export default function InfoBar({ deviceName }: { deviceName?: string | null }) 
     "flex min-h-8 flex-wrap items-center justify-between gap-x-4 border-t border-line bg-column text-xs leading-5 text-ink-muted";
   const deviceLabel = deviceName || m.jetkvm_device();
 
+  if (flintProfile) return (
+    <div className={cx(bar, "px-3")}>
+      <Status label={deviceName || "RouterKVM"} {...actual} />
+      <div className="flex items-center gap-3 tabular-nums">
+        {ft.localFrame && <span>{videoSize}</span>}
+        {ft.localFrame && ft.fps !== null && <span>{ft.fps.toFixed(1)} fps</span>}
+        {!isPhone && ft.kbps !== null && <span>{(ft.kbps / 1000).toFixed(1)} Mbps</span>}
+        <span>View only</span>
+      </div>
+    </div>
+  );
+
   const locks = (
     <>
       <LockToggle
@@ -242,7 +254,7 @@ export default function InfoBar({ deviceName }: { deviceName?: string | null }) 
           )}
         >
           <span aria-hidden className="-mr-3 w-0" />
-          {deviceShown && <Status label="JetKVM" {...deviceShown} />}
+          {deviceShown && <Status label={flintProfile ? "RouterKVM" : "JetKVM"} {...deviceShown} />}
           {usbShown && <Status label={m.usb()} {...usbShown} />}
           {showOsServices && (
             <Status label={m.info_os_services()} tone={osServices.connected ? "ok" : "idle"} />

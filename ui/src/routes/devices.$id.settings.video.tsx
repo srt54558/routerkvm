@@ -1,4 +1,5 @@
 import { flintProfile } from "@/flint/transport";
+import FlintCaptureModes from "@/flint/FlintCaptureModes";
 import { useCallback, useEffect, useState } from "react";
 
 import { JsonRpcResponse, useJsonRpc } from "@/hooks/useJsonRpc";
@@ -321,6 +322,7 @@ export default function SettingsVideoRoute() {
         </SettingsItem>
 
         </>}
+        {flintProfile && <FlintCaptureModes />}
         <SettingsItem title={m.video_scaling_title()} description={m.video_scaling_description()}>
           <Select
             size="SM"

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useLocation, useRevalidator } from "react-router";
 
+import { flintProfile } from "@/flint/transport";
 import api from "@/api";
 import { InputFieldWithLabel } from "@/components/InputField";
 import { Button } from "@components/Button";
@@ -17,17 +18,22 @@ export default function SettingsAccessLocalAuthRoute() {
   const { setModalView } = useLocalAuthModalStore();
   const { navigateTo } = useDeviceUiNavigation();
   const location = useLocation();
-  const init = location.state?.init;
+  const first = flintProfile && new URLSearchParams(location.search).get("first") === "1";
+  const init = first ? "updatePassword" : location.state?.init;
 
   useEffect(() => {
-    if (!init) {
+    if (!init || (flintProfile && init !== "updatePassword")) {
       navigateTo("..");
     } else {
       setModalView(init);
     }
   }, [init, navigateTo, setModalView]);
 
-  return <LocalAuthFlow onClose={() => navigateTo("..")} />;
+  if (flintProfile && init !== "updatePassword") return null;
+  return <>
+    {first && <p className="mb-4 text-sm text-ink">Welcome to RouterKVM. Enter the first-login password as your current password and choose a private console password.</p>}
+    <LocalAuthFlow onClose={() => navigateTo("..")} />
+  </>;
 }
 
 function LocalAuthFlow({ onClose }: Readonly<{ onClose: () => void }>) {

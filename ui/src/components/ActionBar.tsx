@@ -1,4 +1,8 @@
-import { flintProfile } from "@/flint/transport";
+import { PauseIcon } from "@phosphor-icons/react/Pause";
+import { PlayIcon } from "@phosphor-icons/react/Play";
+import { GalleryDownloadIcon } from "@solar-icons/react/linear/gallery-download";
+import toast from "react-hot-toast";
+import { flintProfile, useFlintTransport } from "@/flint/transport";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { ClipboardTextIcon } from "@solar-icons/react/linear/clipboard-text";
 import { CodeSquareIcon } from "@solar-icons/react/linear/code-square";
@@ -290,6 +294,11 @@ export default function Actionbar({
   const { developerMode } = useSettingsStore();
   const kvmTerminal = useCapability("shell") && developerMode;
   const extensions = useCapability("extensions");
+  const paused = useFlintTransport(s => s.paused);
+  const canOcr = useCapability("browser_ocr");
+  const canScreenshot = useCapability("screenshots");
+  const canWake = useCapability("wake_on_lan");
+  const hasFrame = useFlintTransport(s => s.localFrame && s.status === "streaming" && !s.paused);
   const osServices = useCapability("os_services");
   const guestTerminal = useVideoStore(state => state.guestTerminal) && osServices;
   const hostMediaSharing = useHostMediaStore(s => !!s.camera || !!s.microphone);
@@ -350,8 +359,30 @@ export default function Actionbar({
       icon: TextSelectionIcon,
       group: "keyboard",
       priority: 7,
-      disabled: videoWidth === 0 || videoHeight === 0,
+      disabled: videoWidth === 0 || videoHeight === 0 || (flintProfile && !hasFrame),
       onClick: () => setOcrMode(!isOcrMode),
+    },
+    flintProfile && canScreenshot && {
+      id: "screenshot",
+      label: "Screenshot",
+      group: "media",
+      icon: GalleryDownloadIcon,
+      priority: 2,
+      disabled: !hasFrame,
+      onClick: async () => {
+        try {
+          const response = await fetch("/flint/screenshot.jpg", { cache: "no-store" });
+          if (!response.ok || response.headers.get("Content-Type") !== "image/jpeg") throw Error();
+          const url = URL.createObjectURL(await response.blob());
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = "RouterKVM-" + new Date().toISOString().replaceAll(":", "-") + ".jpg";
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+        } catch {
+          toast.error("No fresh frame available. Check the video stream and try again.");
+        }
+      },
     },
     !isPhone && {
       id: "keyboard",
@@ -406,9 +437,17 @@ export default function Actionbar({
       children: terminals,
     },
   ];
-  const left = candidates.filter(action => action !== false).map(action=>flintProfile ? {...action, disabled:true, panel:undefined, onClick:undefined, children:undefined, signal:undefined} : action);
+  const left = candidates.filter((action): action is Action =>
+    !!action && (!flintProfile || action.id === "screenshot" ||
+      (action.id === "copy" && canOcr) || (action.id === "wake" && canWake)),
+  );
 
   const quiet: Item[] = [
+    ...(flintProfile ? [{
+      id: "pause", label: paused ? "Resume video" : "Pause video",
+      icon: paused ? PlayIcon : PauseIcon,
+      onClick: () => { setOcrMode(false); useFlintTransport.getState().setPaused(!paused); },
+    }] : []),
     {
       id: "stats",
       label: m.action_bar_connection_stats(),
