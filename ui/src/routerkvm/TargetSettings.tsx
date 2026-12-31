@@ -20,7 +20,6 @@ import {
   key,
   description,
   read,
-  available,
   viewUrl,
   endpoint,
 } from "./target-model";
@@ -28,6 +27,7 @@ import { currentTarget } from "./target-selection";
 import { Fleet, AddressPlan } from "./TargetPreviews";
 import { TargetRecovery } from "./TargetRecovery";
 import { useRouterKVMTransport } from "./transport";
+import { announceTargetSave, useTargetChoices } from "./useTargetChoices";
 function Pair({
   kind,
   value,
@@ -73,6 +73,7 @@ function Pair({
 }
 
 export default function TargetSettings() {
+  const paused = useRouterKVMTransport(s => s.paused);
   const [registry, setRegistry] = useState<Registry | null>(null),
     [inventory, setInventory] = useState<Candidate[]>([]),
     [busy, setBusy] = useState(false),
@@ -139,7 +140,9 @@ export default function TargetSettings() {
         body: JSON.stringify(registry),
       });
       if (!r.ok) throw Error((await r.json()).error ?? "Could not save profiles");
-      setRegistry(await r.json());
+      const saved = (await r.json()) as Registry;
+      setRegistry(saved);
+      announceTargetSave(saved);
       mark(false);
       setError("");
       notifications.success("Targets saved");
@@ -275,10 +278,10 @@ export default function TargetSettings() {
                           <Button
                             size="SM"
                             theme="light"
-                            text="Pause for pairing"
+                            text={paused ? "Paused" : "Pause for pairing"}
+                            disabled={paused}
                             onClick={() => {
                               useRouterKVMTransport.getState().setPaused(true);
-                              notifications.success("This tab is paused");
                             }}
                           />
                         }
@@ -459,21 +462,9 @@ export default function TargetSettings() {
 }
 
 export function TargetSwitcher() {
-  const [profiles, set] = useState<Registry | null>(null);
-  useEffect(() => {
-    const c = new AbortController();
-    void read<Registry>(endpoint, c.signal)
-      .then(r => {
-        if (!c.signal.aborted) set(r);
-      })
-      .catch(() => {});
-    return () => c.abort();
-  }, []);
-  const choices = profiles
-    ? available(profiles).flatMap(p =>
-        p.monitors.map(m => ({ value: p.id + "/" + m.id, label: p.name + " / " + m.name })),
-      )
-    : [];
+  const choices = useTargetChoices().flatMap(p =>
+    p.monitors.map(m => ({ value: p.id + "/" + m.id, label: p.name + " / " + m.name })),
+  );
   const p = currentTarget(),
     val = p.slot + "/" + p.monitor;
   if (!choices.length || (choices.length === 1 && choices[0].value === val)) return null;

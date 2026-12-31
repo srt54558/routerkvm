@@ -1,23 +1,29 @@
 import { useEffect, useState } from "react";
-type Profile = {
-  id: string;
-  name: string;
-  monitors: { id: string; name: string }[];
-  replaces?: string;
-};
+
+import { available, endpoint, read, type Registry, type Target } from "./target-model";
+const changed = "routerkvm:targets-saved";
+export function announceTargetSave(registry: Registry) {
+  window.dispatchEvent(new CustomEvent<Registry>(changed, { detail: registry }));
+}
 export function useTargetChoices() {
-  const [targets, setTargets] = useState<Profile[]>([]);
+  const [targets, setTargets] = useState<Target[]>([]);
   useEffect(() => {
     const c = new AbortController();
-    void fetch("/routerkvm/targets", { cache: "no-store", signal: c.signal })
-      .then(async r => {
-        if (!r.ok) return;
-        const data = (await r.json()) as { profiles: Profile[] };
-        if (!c.signal.aborted)
-          setTargets(data.profiles.filter(p => !data.profiles.some(t => t.replaces === p.id)));
+    let changedSinceRequest = false;
+    const update = (event: Event) => {
+      changedSinceRequest = true;
+      setTargets(available((event as CustomEvent<Registry>).detail));
+    };
+    window.addEventListener(changed, update);
+    void read<Registry>(endpoint, c.signal)
+      .then(r => {
+        if (!c.signal.aborted && !changedSinceRequest) setTargets(available(r));
       })
       .catch(() => {});
-    return () => c.abort();
+    return () => {
+      c.abort();
+      window.removeEventListener(changed, update);
+    };
   }, []);
   return targets;
 }

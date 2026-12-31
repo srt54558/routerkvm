@@ -310,7 +310,14 @@ export default function SettingsMqttRoute() {
       />
 
       <SettingsSection>
-        <SettingsItem title={m.mqtt_enable_title()} description={m.mqtt_enable_description()}>
+        <SettingsItem
+          title={m.mqtt_enable_title()}
+          description={
+            routerKVMProfile
+              ? "Publish capture telemetry and optionally enable Home Assistant controls."
+              : m.mqtt_enable_description()
+          }
+        >
           <Checkbox
             checked={settings.enabled}
             onChange={e => updateField("enabled", e.target.checked)}
@@ -329,7 +336,11 @@ export default function SettingsMqttRoute() {
                   <SettingsSection>
                     <SettingsItem
                       title={m.mqtt_broker_label()}
-                      description={routerKVMProfile ? "Enter the broker’s IPv4 address on your management LAN." : m.mqtt_broker_description()}
+                      description={
+                        routerKVMProfile
+                          ? "Enter the broker’s IPv4 address on your management LAN."
+                          : m.mqtt_broker_description()
+                      }
                     >
                       <div className="w-56 max-w-full">
                         <InputField
@@ -419,16 +430,18 @@ export default function SettingsMqttRoute() {
 
                     <SettingsItem
                       title={m.mqtt_password_label()}
-                      description={settings.router?.hasSavedPassword ? "Leave blank to keep the saved password." : m.mqtt_password_description()}
+                      description={
+                        settings.router?.hasSavedPassword
+                          ? "Leave blank to keep the saved password."
+                          : m.mqtt_password_description()
+                      }
                     >
                       <div className="w-56 max-w-full">
                         <InputField
                           size="SM"
                           type="password"
                           placeholder={
-                            settings.router?.hasSavedPassword
-                              ? "Saved password"
-                              : "password"
+                            settings.router?.hasSavedPassword ? "Saved password" : "password"
                           }
                           value={settings.password}
                           onChange={e => updateField("password", e.target.value)}
