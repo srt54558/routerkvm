@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"path/filepath"
 	"time"
 )
 
@@ -70,7 +71,7 @@ func (a *app) audioWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	d, e := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", audioSock)
+	d, e := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", filepath.Join(filepath.Dir(a.h.socket), "audio.sock"))
 	if e != nil {
 		http.Error(w, "Audio unavailable", 503)
 		return
