@@ -13,6 +13,8 @@ ARCH=aarch64_cortex-a53 ports/openwrt/package-apk.sh
 
 The build runs the RPC inventory, image dependency check, race tests and ARM64 vet. The optional browser tests use the synthetic capture fixture. Set ROUTERKVM_BROWSER_GATE=1 or ROUTERKVM_TOOLS_BROWSER_GATE=1 for those tests. A live test requires explicit ROUTERKVM_URL, ROUTERKVM_CERT and ROUTERKVM_PASSWORD_FILE values and replaces the existing login.
 
+For a private candidate set `ROUTERKVM_RELEASE_DIR` to an isolated directory; public release assets are not uploaded by the build. The existing distributor signing key under `ROUTERKVM_SIGNING_DIR` (default: the sibling .flint-package-signing directory) must match the public-key hash pinned by install.sh. The packager will not mint a replacement key, change machine trust, or overwrite a conflicting release key.
+
 Sign only a clean revision. VERSION supplies the APK version and console version. Use the exact DISTRIB_ARCH from the target firmware. The current toolchain produces Linux ARM64 executables only. Changing the APK architecture label cannot port a driver to another CPU.
 
 Publish the APK, .sha256 and jetkvm-local.rsa.pub from ../Packages under a stable GitHub release named v followed by VERSION. The private key stays outside the repository. Independent distributors must change the repository and public key digest in [install.sh](../../install.sh) before packaging, and update the install URL. The installer uses a temporary key directory. Use `sh install.sh --dry-run` for signature and solver checks.

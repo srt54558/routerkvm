@@ -10,10 +10,19 @@ froot="${FAKEROOT_TOOL:-$out/fakeroot/fakeroot/2.1.4/bin/fakeroot}"
 [ -x "$apk" ] && [ -x "$froot" ] && [ -s "$out/release.tar.gz" ]
 case "$version" in *[!0-9a-zA-Z.+_~-]*|'') echo invalid-version >&2; exit 1;; esac
 stage=$(mktemp -d "$out/pkg.XXXXXXXX"); trap 'rm -rf "$stage"' EXIT
-pkg="$repo/../Packages"; keys="$repo/../.flint-package-signing"; umask 077
-mkdir -p "$pkg" "$keys"; chmod 700 "$keys"
-if [ ! -e "$keys/jetkvm-local.rsa" ]; then openssl genrsa -out "$keys/jetkvm-local.rsa" 3072 >/dev/null 2>&1; fi
-chmod 600 "$keys/jetkvm-local.rsa"; openssl rsa -in "$keys/jetkvm-local.rsa" -pubout -out "$pkg/jetkvm-local.rsa.pub" 2>/dev/null
+pkg="${ROUTERKVM_RELEASE_DIR:-$repo/../Packages}"
+keys="${ROUTERKVM_SIGNING_DIR:-$repo/../.flint-package-signing}"; umask 077
+# Signing a local candidate must never provision/replace production trust.
+# Generate the distribution key as a separate explicit operation.
+[ -s "$keys/jetkvm-local.rsa" ] || { echo "Missing distributor signing key; nothing was created." >&2; exit 1; }
+openssl rsa -in "$keys/jetkvm-local.rsa" -pubout -out "$stage/public.pem" 2>/dev/null
+pinned=$(sed -n "s/^echo '\([0-9a-f]\{64\}\)  keys\/jetkvm-local.rsa.pub'.*/\1/p" install.sh)
+actual=$(shasum -a 256 "$stage/public.pem" | cut -d' ' -f1)
+[ -n "$pinned" ] && [ "$actual" = "$pinned" ] || { echo "Signing key does not match installer pin" >&2; exit 1; }
+mkdir -p "$pkg"
+if [ -e "$pkg/jetkvm-local.rsa.pub" ]; then
+ cmp -s "$stage/public.pem" "$pkg/jetkvm-local.rsa.pub" || { echo "Refusing to overwrite a different release key" >&2; exit 1; }
+fi
 mkdir -p "$stage/root/opt/routerkvm" "$stage/root/etc/init.d" "$stage/ids" "$stage/keys"
 tar xzf "$out/release.tar.gz" -C "$stage/root/opt/routerkvm"
 # Inspect the actual ELF extracted from this payload. Never package a stale
@@ -37,7 +46,7 @@ cp "$repo/LICENSE" LICENSE
 find "$stage/root" -type d -exec chmod 755 {} +
 find "$stage/root" -type f -exec chmod 644 {} +
 chmod 755 install.sh bin/* "$stage/root/etc/init.d/routerkvm"
-cp "$pkg/jetkvm-local.rsa.pub" "$stage/keys/"
+cp "$stage/public.pem" "$stage/keys/jetkvm-local.rsa.pub"
 cat > "$stage/pre-deinstall" <<'REMOVE'
 #!/bin/sh
 # Stop and disable ONLY this viewer. No router networking, firmware or user data.
@@ -71,5 +80,6 @@ PY
 if [ -e "$pkg/$name" ] && ! cmp -s "$stage/$name" "$pkg/$name"; then
  echo "Refusing to overwrite an existing differently signed release: $name" >&2; exit 1
 fi
+if [ ! -e "$pkg/jetkvm-local.rsa.pub" ]; then cp "$stage/public.pem" "$pkg/jetkvm-local.rsa.pub"; fi
 mv "$stage/$name" "$pkg/$name"; chmod 644 "$pkg/$name" "$pkg/jetkvm-local.rsa.pub"; (cd "$pkg"; shasum -a 256 "$name" > "$name.sha256"); echo "Signed and verified: $pkg/$name"
 
