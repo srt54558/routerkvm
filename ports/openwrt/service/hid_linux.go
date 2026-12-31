@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"sync"
 	"syscall"
 	"time"
@@ -37,6 +38,20 @@ func runHIDWorker() error {
 		f.Close()
 		return e
 	}
+	// procd shutdown / parent death: interrupt control reads, not serial IO.
+	// Serve then attempts neutral reports while the pinned tty is still open.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
+	defer signal.Stop(signals)
+	finished := make(chan struct{})
+	defer close(finished)
+	go func() {
+		select {
+		case <-signals:
+			conn.Close()
+		case <-finished:
+		}
+	}()
 	return hidbridge.Serve(f, conn)
 }
 func startHIDSocket() error {
