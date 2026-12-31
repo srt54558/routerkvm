@@ -273,15 +273,22 @@ func (m *mqttManager) startFeatures(c mqtt.Client) (func(), error) {
 	}()
 	return func() { cancel(); wg.Wait() }, nil
 }
-func (m *mqttManager) image(ctx context.Context, c mqtt.Client, h *hub) error {
+func (a *app) haEpoch() uint64 {
+	if a.targets == nil {
+		return 0
+	}
+	return a.targets.Snapshot().Revision
+}
+func (m *mqttManager) image(ctx context.Context, c mqtt.Client, h *hub, epoch uint64) error {
 	b, e := h.snapshotJPEG(ctx)
 	if e != nil {
 		return e
 	}
-	return m.publishImage(ctx, c, h, b)
+	return m.publishImage(ctx, c, h, b, epoch)
 }
 func (m *mqttManager) cameraLoop(ctx context.Context, c mqtt.Client) {
 	var active *hub
+	var epoch uint64
 	var frames chan []byte
 	var leave func()
 	defer func() {
@@ -297,11 +304,12 @@ func (m *mqttManager) cameraLoop(ctx context.Context, c mqtt.Client) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+			candidate := m.app.haEpoch()
 			h, e := m.bound()
 			if e != nil {
 				h = nil
 			}
-			if h != active {
+			if h != active || epoch != candidate {
 				if leave != nil {
 					leave()
 					leave = nil
@@ -312,6 +320,7 @@ func (m *mqttManager) cameraLoop(ctx context.Context, c mqtt.Client) {
 					ch, stop, e := h.subscribe(false)
 					if e == nil {
 						active = h
+						epoch = candidate
 						frames = ch
 						leave = stop
 					}
@@ -331,11 +340,11 @@ func (m *mqttManager) cameraLoop(ctx context.Context, c mqtt.Client) {
 				continue
 			}
 			last = time.Now()
-			_ = m.publishImage(ctx, c, active, b)
+			_ = m.publishImage(ctx, c, active, b, epoch)
 		}
 	}
 }
-func (m *mqttManager) publishImage(ctx context.Context, c mqtt.Client, h *hub, b []byte) error {
+func (m *mqttManager) publishImage(ctx context.Context, c mqtt.Client, h *hub, b []byte, epoch uint64) error {
 	now, e := m.bound()
 	if e != nil || now != h || ctx.Err() != nil {
 		return errors.New("binding changed")
@@ -343,7 +352,13 @@ func (m *mqttManager) publishImage(ctx context.Context, c mqtt.Client, h *hub, b
 	if len(b) == 0 || len(b) > 4<<20 {
 		return errors.New("invalid capture frame size")
 	}
+	m.app.targetRuntime.mu.Lock()
+	if m.app.haEpoch() != epoch {
+		m.app.targetRuntime.mu.Unlock()
+		return errors.New("profile changed during capture")
+	}
 	t := c.Publish(m.branch()+"/image", 0, false, b)
+	m.app.targetRuntime.mu.Unlock()
 	if !t.WaitTimeout(m.publishTimeout) {
 		return errors.New("image publish timeout")
 	}
@@ -356,12 +371,13 @@ func (m *mqttManager) doCommand(ctx context.Context, c mqtt.Client, cmd, v strin
 		}
 		return m.app.wakeProfile(m.Target)
 	}
+	epoch := m.app.haEpoch()
 	h, e := m.bound()
 	if e != nil {
 		return e
 	}
 	if cmd == "snapshot" && m.Snapshot && v == "PRESS" {
-		return m.image(ctx, c, h)
+		return m.image(ctx, c, h, epoch)
 	}
 	if !m.Selectors {
 		return errors.New("mode selection disabled")
@@ -391,8 +407,13 @@ func (m *mqttManager) doCommand(ctx context.Context, c mqtt.Client, cmd, v strin
 	default:
 		return errors.New("unknown command")
 	}
-	for _, m := range st.Modes {
-		if want == m {
+	for _, candidateMode := range st.Modes {
+		if want == candidateMode {
+			m.app.targetRuntime.mu.Lock()
+			defer m.app.targetRuntime.mu.Unlock()
+			if m.app.haEpoch() != epoch {
+				return errors.New("profile changed during mode selection")
+			}
 			return h.changeMode(ctx, want)
 		}
 	}
@@ -434,6 +455,8 @@ func (a *app) wakeProfile(slot string) error {
 	if time.Since(a.integration.lastWake) < 2*time.Second {
 		return errors.New("wake rate limited")
 	}
+	a.targetRuntime.mu.Lock()
+	defer a.targetRuntime.mu.Unlock()
 	if mac != a.haMAC(slot) {
 		return errors.New("binding changed")
 	}

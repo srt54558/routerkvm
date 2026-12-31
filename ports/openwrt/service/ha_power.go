@@ -135,6 +135,8 @@ func (a *app) powerHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.power.mu.Lock()
+	a.targetRuntime.mu.Lock()
+	defer a.targetRuntime.mu.Unlock()
 	defer a.power.mu.Unlock()
 	if a.integration.path == "" {
 		http.Error(w, "not initialized", 503)
@@ -213,7 +215,7 @@ func (a *app) powerHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid session", 401)
 		return
 	}
-	identity := sha256.Sum256([]byte(cookie.Value + "\x00" + a.haMAC(slot)))
+	identity := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d", cookie.Value, a.haMAC(slot), a.haEpoch())))
 	if a.power.pending == nil {
 		a.power.pending = map[string]powerApproval{}
 	}

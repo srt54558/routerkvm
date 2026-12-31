@@ -267,3 +267,17 @@ func TestScopedIntegrationActionsNeverDispatchAgentPower(t *testing.T) {
 		t.Fatal("should not expose unattended cut")
 	}
 }
+
+func TestHARejectsSameHubAfterProfileRevision(t *testing.T) {
+	a := fixture(t)
+	m := &mqttManager{app: a, mqttFeatures: mqttFeatures{Target: "default", Monitor: "primary"}}
+	before := a.haEpoch()
+	snapshot := a.targets.Snapshot()
+	if e := a.targets.Replace(snapshot.Revision, snapshot.Profiles); e != nil {
+		t.Fatal(e)
+	}
+	a.haHub = func(string, string) (*hub, error) { return a.h, nil }
+	if err := m.publishImage(context.Background(), nil, a.h, []byte{1, 2}, before); err == nil {
+		t.Fatal("old pixels published under new binding")
+	}
+}
