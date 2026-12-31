@@ -1,8 +1,9 @@
+import {targetURL} from "./target-selection";
 import {useEffect,useState} from "react";
 import {useCrashWatch} from "./crashWatch";
 import {Button} from "@components/Button";
 type State={armed:boolean;bytes:number;frames:{at:number;id:number}[]|null};
-const endpoint=(extra:Record<string,string>)=>{const q=new URLSearchParams(location.search);for(const [k,v]of Object.entries(extra))q.set(k,v);return "/flint/replay?"+q};
+const endpoint=(extra:Record<string,string>)=>{const q=new URLSearchParams();for(const [k,v]of Object.entries(extra))q.set(k,v);return targetURL("/flint/replay?"+q)};
 export default function FrameHistory(){
  const alerts=useCrashWatch();
  const [s,set]=useState<State>({armed:false,bytes:0,frames:[]}),[id,select]=useState(0),[msg,info]=useState("");

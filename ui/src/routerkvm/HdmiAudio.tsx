@@ -1,3 +1,4 @@
+import {targetURL} from "./target-selection";
 import {useEffect,useRef,useState} from "react";
 // This is opt-in HDMI sound capture, never microphone/speaker injection.
 export default function HdmiAudio(){
@@ -6,11 +7,11 @@ export default function HdmiAudio(){
  useEffect(()=>{
   if(!on||!ac.current)return;const ctx=ac.current;
   let closed=false,lease="",ws:WebSocket|undefined,next=0;
-  const stop=(id:string)=>{if(id)void fetch("/flint/stop"+location.search,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id}),keepalive:true}).catch(()=>{})};
+  const stop=(id:string)=>{if(id)void fetch(targetURL("/flint/stop"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id}),keepalive:true}).catch(()=>{})};
   const failed=()=>{if(!closed){setNotice("Audio unavailable · Retry");setOn(false)}};
-  (async()=>{const r=await fetch("/flint/open"+location.search,{method:"POST"});if(!r.ok)throw Error();const v=await r.json();if(closed){stop(v.id);return}lease=v.id;
-   const q=new URLSearchParams(location.search);q.set("id",lease);
-   ws=new WebSocket("wss://"+location.host+"/flint/audio.ws?"+q);ws.binaryType="arraybuffer";
+  (async()=>{const r=await fetch(targetURL("/flint/open"),{method:"POST"});if(!r.ok)throw Error();const v=await r.json();if(closed){stop(v.id);return}lease=v.id;
+   
+   ws=new WebSocket("wss://"+location.host+targetURL("/flint/audio.ws?id="+encodeURIComponent(lease)));ws.binaryType="arraybuffer";
    ws.onclose=failed;ws.onerror=failed;
    ws.onmessage=e=>{if(closed||!(e.data instanceof ArrayBuffer)||e.data.byteLength!==3840)return;
     const now=ctx.currentTime;

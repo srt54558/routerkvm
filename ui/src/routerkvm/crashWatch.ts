@@ -1,3 +1,4 @@
+import {currentTarget} from "./target-selection";
 import {useEffect} from "react";
 import {create} from "zustand";
 import {useRouterKVMOcrImage} from "./ocr-frame";
@@ -13,8 +14,8 @@ export function useCrashWatchLoop(live:boolean){
   if(!enabled||!live)return;
   const abort=new AbortController();let busy=false;
   let hadFrames=false,previous=-1,lastFrameAt=performance.now();
-  const notified:Record<string,number>={};const params=new URLSearchParams(location.search);
-  const target=params.get("slot")??"default",monitor=params.get("monitor")??"primary";
+  const notified:Record<string,number>={};
+  const {slot:target,monitor}=currentTarget();
   const send=async(event:"ocr_match"|"stream_stalled")=>{
    const now=performance.now();if(notified[event]!==undefined&&now-notified[event]<60000)return;notified[event]=now;
    const q=new URLSearchParams({target,monitor});
