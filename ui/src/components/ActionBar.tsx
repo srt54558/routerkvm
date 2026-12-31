@@ -4,7 +4,10 @@ import { PauseIcon } from "@phosphor-icons/react/Pause";
 import { PlayIcon } from "@phosphor-icons/react/Play";
 import { GalleryDownloadIcon } from "@solar-icons/react/linear/gallery-download";
 import toast from "react-hot-toast";
-import {useManualHID} from "@/routerkvm/manual-hid";
+import {selectedBinding,startHID,stopHID,useManualHID} from "@/routerkvm/manual-hid";
+import InputToolsPopover from "@/routerkvm/InputToolsPopover";
+import { CursorIcon } from "@phosphor-icons/react/Cursor";
+import { SlidersHorizontalIcon } from "@phosphor-icons/react/SlidersHorizontal";
 import { routerKVMProfile, useRouterKVMTransport } from "@/routerkvm/transport";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { ClipboardTextIcon } from "@solar-icons/react/linear/clipboard-text";
@@ -279,7 +282,10 @@ export default function Actionbar({
   trail?: ReactNode;
 }) {
   const { navigateTo } = useDeviceUiNavigation();
-  const manualReady=useManualHID(s=>s.state==="control");
+  const inputState = useManualHID(s => s.state);
+  const binding = routerKVMProfile ? selectedBinding() : null;
+  const paired = useManualHID(s => binding !== null && s.binding === binding);
+  const manualReady = inputState === "control";
   const isVirtualKeyboardEnabled = useHidStore(state => state.isVirtualKeyboardEnabled);
   const setVirtualKeyboardEnabled = useHidStore(state => state.setVirtualKeyboardEnabled);
   const isPhone = usePhoneLayout();
@@ -352,6 +358,12 @@ export default function Actionbar({
   ].filter(action => !!action);
 
   const candidates: (Action | false)[] = [
+    routerKVMProfile && paired && hasFrame && {
+      id:"input-control", label:manualReady?"Release control":inputState==="opening"?"Cancel connection":inputState==="unavailable"?"Retry input":"Take control",
+      group:"keyboard", priority:0, icon:CursorIcon, signal:manualReady?"on":undefined,
+      onClick:()=>manualReady||inputState==="opening"?stopHID():startHID(),
+    },
+    routerKVMProfile && paired && manualReady && { id:"input-tools",label:"Input tools", group:"keyboard", priority:8, icon:SlidersHorizontalIcon, panel:<InputToolsPopover/> },
     {
       id: "paste",
       label: m.paste_text(),
@@ -444,10 +456,25 @@ export default function Actionbar({
       children: terminals,
     },
   ];
-  const left = candidates.filter((action): action is Action =>
-    !!action && (!routerKVMProfile || action.id === "screenshot" || (action.id==="keyboard" && manualReady) ||
-      (action.id === "copy" && canOcr) || (action.id === "wake" && canWake && wakeState!=="online")),
-  );
+  const left = candidates.filter((action): action is Action => {
+    if (!action) return false;
+    if (!routerKVMProfile) return true;
+    switch (action.id) {
+      case "input-control":
+      case "input-tools":
+      case "screenshot":
+        return true;
+      case "keyboard":
+      case "paste":
+        return manualReady;
+      case "copy":
+        return canOcr;
+      case "wake":
+        return canWake && wakeState !== "online";
+      default:
+        return false;
+    }
+  });
 
   const quiet: Item[] = [
     ...(routerKVMProfile ? [{

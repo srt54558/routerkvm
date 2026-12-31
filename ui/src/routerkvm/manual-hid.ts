@@ -1,9 +1,25 @@
 // One explicit human control lease in this tab. The browser never reconnects
 // automatically and never resends ambiguous keystrokes or pointer transitions.
 import { create } from "zustand";
-export const useManualHID = create<{ state: "view" | "opening" | "control" | "unavailable" }>(
-  () => ({ state: "view" }),
-);
+
+import { currentTarget } from "./target-selection";
+type HIDState = {
+  state: "view" | "opening" | "control" | "unavailable";
+  // A positive probe belongs only to one explicit target/monitor selection.
+  binding: string | null;
+  absolute: boolean;
+  relative: boolean;
+};
+export function selectedBinding() {
+  const { slot, monitor } = currentTarget();
+  return JSON.stringify([slot, monitor]);
+}
+export const useManualHID = create<HIDState>(() => ({
+  state: "view",
+  binding: null,
+  absolute: false,
+  relative: true,
+}));
 let socket: WebSocket | null = null;
 let slot = "",
   monitor = "",
@@ -11,10 +27,10 @@ let slot = "",
   lastACK = 0;
 let ackQueue: Array<() => void> = [];
 export function targetSlot() {
-  return new URLSearchParams(location.search).get("slot") || "default";
+  return currentTarget().slot;
 }
 function selectedMonitor() {
-  return new URLSearchParams(location.search).get("monitor") || "primary";
+  return currentTarget().monitor;
 }
 export function stopHID(failed = false) {
   const old = socket;
@@ -61,7 +77,7 @@ export function manualReport(p: Uint8Array) {
   return send(p);
 }
 export function startHID() {
-  if (socket || document.hidden) return;
+  if (socket || document.hidden || useManualHID.getState().binding !== selectedBinding()) return;
   slot = targetSlot();
   monitor = selectedMonitor();
   const ws = new WebSocket(

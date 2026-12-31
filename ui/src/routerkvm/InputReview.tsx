@@ -1,4 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
+
+import AgentOverlay from "@components/AgentOverlay";
+import { CheckboxWithLabel } from "@components/Checkbox";
+import { ConfirmDialog, DialogList } from "@components/ConfirmDialog";
 type Pending = {
   id: string;
   slot: string;
@@ -35,43 +40,62 @@ export default function InputReview({ slot }: { slot: string }) {
       clearInterval(t);
     };
   }, [slot]);
+  const [navigationRequest, setNavigationRequest] = useState<string | null>(null);
+  const sending = useRef(false);
   if (!p || p.slot !== slot) return null;
   const decide = async (accept: boolean, navigation = false, stop = false) => {
-    const id = p.id;
-    setP(null);
-    await fetch("/routerkvm/hid/review?slot=" + encodeURIComponent(slot), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, accept, navigation, stop }),
-    }).catch(() => {});
+    if (sending.current) return;
+    sending.current = true;
+    try {
+      const r = await fetch("/routerkvm/hid/review?slot=" + encodeURIComponent(slot), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: p.id, accept, navigation, stop }),
+      });
+      if (!r.ok) throw Error();
+      setP(null);
+    } catch {
+      toast.error("Couldn't confirm the input decision. Check the connection.");
+    } finally {
+      sending.current = false;
+      setNavigationRequest(null);
+    }
   };
   if (p.until)
     return (
-      <div role="status" className="absolute top-2 left-2 z-50 rounded bg-black/90 p-2 text-white">
-        Agent navigation active: {p.tokenId} on {slot} · {p.remaining} left{" "}
-        <button onClick={() => void decide(false, false, true)}>Stop now</button>
-      </div>
+      <AgentOverlay
+        state="agent"
+        kind="api"
+        tokenName={p.tokenId}
+        lastAction={`Navigation · ${slot} · ${p.remaining ?? 0} actions left`}
+        actionLabel="Stop now"
+        onTakeControl={() => void decide(false, false, true)}
+        onResume={() => {}}
+      />
     );
+  const allowNavigation = p.navigation === true && navigationRequest === p.id;
   return (
-    <div
-      role="alert"
-      className="absolute top-2 left-2 z-50 max-w-sm rounded bg-black/90 p-2 text-white"
+    <ConfirmDialog
+      key={p.id}
+      open
+      variant="warning"
+      title="Allow device input?"
+      description={`Token ${p.tokenId} is requesting control of ${slot}.`}
+      cancelText="Reject"
+      confirmText={allowNavigation ? "Allow navigation" : "Allow once"}
+      onClose={() => void decide(false)}
+      onConfirm={() => void decide(true, allowNavigation)}
     >
-      <strong>Agent requests one input</strong>
-      <p>
-        {p.summary} on {slot}
-      </p>
-      <small>Token {p.tokenId}</small>
-      <div>
-        <button onClick={() => void decide(false)}>Reject</button>
-        {" · "}
-        <button onClick={() => void decide(true)}>Allow this action once</button>
-        {p.navigation && (
-          <button onClick={() => void decide(true, true)}>
-            Allow pointer moves and navigation keys for 15s (8 actions total)
-          </button>
-        )}
-      </div>
-    </div>
+      <DialogList title="Requested action" items={[p.summary || "Input request"]} />
+      {p.navigation && (
+        <CheckboxWithLabel
+          size="SM"
+          label="Allow brief navigation"
+          description="Up to 8 pointer moves or navigation keys over 15 seconds. Stop at any time."
+          checked={allowNavigation}
+          onChange={e => setNavigationRequest(e.target.checked ? p.id : null)}
+        />
+      )}
+    </ConfirmDialog>
   );
 }

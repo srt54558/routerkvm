@@ -19,6 +19,7 @@ interface AgentOverlayProps {
   readonly pointer?: AgentPointer | null;
   readonly nudge?: number;
   readonly onTakeControl: () => void;
+  readonly actionLabel?: string;
   readonly onResume: () => void;
 }
 
@@ -34,6 +35,7 @@ export default function AgentOverlay({
   pointer,
   nudge = 0,
   onTakeControl,
+  actionLabel,
   onResume,
 }: AgentOverlayProps) {
   const visible = state !== "idle";
@@ -101,7 +103,7 @@ export default function AgentOverlay({
             className="relative flex h-7 w-32 items-center justify-center gap-x-1.5 rounded-sm bg-white text-xs font-semibold text-(--agent) shadow-sm hover:bg-white/90 active:bg-white/80"
           >
             {person ? <PlayIcon className="h-3.5 w-3.5" /> : <PauseIcon className="h-3.5 w-3.5" />}
-            {person ? "Resume" : "Take control"}
+            {actionLabel ?? (person ? "Resume" : "Take control")}
           </button>
         </span>
       </div>

@@ -1,3 +1,4 @@
+import {useManualHID} from "@/routerkvm/manual-hid";
 import { routerKVMProfile,useRouterKVMTransport } from "@/routerkvm/transport";
 import { type ReactNode, useMemo } from "react";
 
@@ -154,6 +155,7 @@ export default function InfoBar({ deviceName }: { deviceName?: string | null }) 
 
   const peerConnectionState = useRTCStore(state => state.peerConnectionState);
   const ft=useRouterKVMTransport();
+  const controlling=useManualHID(s=>s.state==="control");
   const actual: {status:string;tone:Tone}={status:ft.paused?"Paused":ft.localFrame&&ft.status==="streaming"?"MJPEG · Live":ft.status==="device-busy"?"Capture busy":"Waiting for HDMI",tone:ft.localFrame&&ft.status==="streaming"?"ok":"idle"};
   const device = routerKVMProfile ? actual : deviceStatus(peerConnectionState);
   const usb = routerKVMProfile ? {status:"View only",tone:"idle" as const} : usbStatus(usbState, peerConnectionState === "connected");
@@ -205,7 +207,7 @@ export default function InfoBar({ deviceName }: { deviceName?: string | null }) 
         {ft.localFrame && <span>{videoSize}</span>}
         {ft.localFrame && ft.fps !== null && <span>{ft.fps.toFixed(1)} fps</span>}
         {!isPhone && ft.kbps !== null && <span>{(ft.kbps / 1000).toFixed(1)} Mbps</span>}
-        <span>View only</span>
+        <span>{controlling ? "You have control" : "View only"}</span>
       </div>
     </div>
   );

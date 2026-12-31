@@ -26,10 +26,11 @@ import (
 // Only the USB source is synthetic. No router, network service or real user data.
 func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
 	uxGate := os.Getenv("ROUTERKVM_NATIVE_SETTINGS_GATE") == "1"
+	inputGate := os.Getenv("ROUTERKVM_INPUT_BROWSER_GATE") == "1"
 	mediaGate := os.Getenv("ROUTERKVM_MEDIA_BROWSER_GATE") == "1"
 	toolsGate := os.Getenv("ROUTERKVM_TOOLS_BROWSER_GATE") == "1"
 	targetsGate := os.Getenv("ROUTERKVM_TARGETS_GATE") == "1"
-	if os.Getenv("ROUTERKVM_BROWSER_GATE") != "1" && !toolsGate && !targetsGate && !mediaGate && !uxGate {
+	if os.Getenv("ROUTERKVM_BROWSER_GATE") != "1" && !toolsGate && !targetsGate && !mediaGate && !inputGate && !uxGate {
 		t.Skip("opt in: requires built device UI and local test browser")
 	}
 	wd, e := os.Getwd()
@@ -171,6 +172,9 @@ func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
 	}
 	if uxGate {
 		script = "verify-native-settings.cjs"
+	}
+	if inputGate {
+		script = "verify-manual-input.cjs"
 	}
 	cmd := exec.CommandContext(ctx, "node", filepath.Join(repo, "ports/openwrt", script))
 	cmd.Env = append(os.Environ(), "ROUTERKVM_TEST_URL="+srv.URL, "ROUTERKVM_TEST_CERT="+cert, "CANDIDATE_UI=0")

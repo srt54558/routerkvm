@@ -8,6 +8,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cx } from "@/cva.config";
 import { missingChars } from "@/keyboardLayouts";
 import notifications from "@/notifications";
+import { manualSecret } from "@/routerkvm/hid-sequences";
+import { routerKVMProfile } from "@/routerkvm/transport";
 import { Button } from "@components/Button";
 import { Panel } from "@components/Card";
 import { InputFieldWithLabel } from "@components/InputField";
@@ -24,15 +26,17 @@ const defaultDelay = 20;
 
 export default function PasteModal() {
   const TextAreaRef = useRef<HTMLTextAreaElement>(null);
-  const isPasteInProgress = useHidStore(state => state.isPasteInProgress);
+  const [manualTyping, setManualTyping] = useState(false);
+  const upstreamTyping = useHidStore(state => state.isPasteInProgress);
+  const isPasteInProgress = upstreamTyping || manualTyping;
   const [textValue, setTextValue] = useState("");
-  const [hideText, setHideText] = useState(false);
+  const [hideText, setHideText] = useState(routerKVMProfile);
   const { pendingPasteText, setPendingPasteText } = useUiStore();
 
   const { pasteText, cancelExecuteMacro } = useKeyboard();
   const { guestClipboard, pasteViaGuest } = useGuestClipboard();
 
-  const [delayValue, setDelayValue] = useState(defaultDelay);
+  const [delayValue, setDelayValue] = useState(routerKVMProfile ? 40 : defaultDelay);
   const delay = useMemo(() => {
     if (delayValue < 0 || delayValue > 65534) {
       return defaultDelay;
@@ -42,7 +46,10 @@ export default function PasteModal() {
   const close = usePopoverClose();
 
   const debugMode = useSettingsStore(state => state.debugMode);
-  const delayClassName = useMemo(() => (debugMode ? "" : "hidden"), [debugMode]);
+  const delayClassName = useMemo(
+    () => (debugMode || routerKVMProfile ? "" : "hidden"),
+    [debugMode],
+  );
 
   const selectedKeyboard = useKeyboardLayout();
   const invalidChars = useMemo(
@@ -66,6 +73,17 @@ export default function PasteModal() {
     const text = textValue;
 
     try {
+      if (routerKVMProfile) {
+        setManualTyping(true);
+        setTextValue("");
+        try {
+          if (!(await manualSecret(text, delay))) throw Error("Input stopped or text unsupported");
+          close();
+        } finally {
+          setManualTyping(false);
+        }
+        return;
+      }
       // An OS Services clipboard pastes the text whole; without one it is typed.
       if ((await pasteViaGuest(text)) !== "unavailable") return;
       await pasteText(text, delay);
@@ -73,7 +91,7 @@ export default function PasteModal() {
       console.error("Failed to paste text:", error);
       notifications.error(m.paste_modal_failed_paste({ error: String(error) }));
     }
-  }, [pasteText, delay, textValue, pasteViaGuest]);
+  }, [pasteText, delay, textValue, pasteViaGuest, close]);
 
   useEffect(() => {
     TextAreaRef.current?.focus();
@@ -82,7 +100,14 @@ export default function PasteModal() {
   return (
     <Panel>
       <div data-stagger className="space-y-4 p-4">
-        <SettingsPageHeader title={m.paste_text()} description={m.paste_text_description()} />
+        <SettingsPageHeader
+          title={m.paste_text()}
+          description={
+            routerKVMProfile
+              ? "Type up to 128 printable US-layout characters into the selected computer. Enter is never sent."
+              : m.paste_text_description()
+          }
+        />
 
         <div
           className="space-y-2"
@@ -107,6 +132,9 @@ export default function PasteModal() {
                 </div>
               </div>
             }
+            maxLength={routerKVMProfile ? 128 : undefined}
+            autoComplete="off"
+            spellCheck={routerKVMProfile ? false : undefined}
             rows={4}
             value={textValue}
             className={hideText ? "[-webkit-text-security:disc]" : undefined}
@@ -144,24 +172,29 @@ export default function PasteModal() {
             size="SM"
             label={m.paste_modal_delay_between_keys()}
             placeholder={m.paste_modal_delay_between_keys()}
-            min={50}
-            max={65534}
+            min={routerKVMProfile ? 10 : 50}
+            max={routerKVMProfile ? 1000 : 65534}
             value={delayValue}
             onChange={e => {
               setDelayValue(parseInt(e.target.value, 10));
             }}
           />
-          {delayValue < 50 ||
-            (delayValue > 65534 && (
-              <div className="flex items-start gap-x-1.5 text-xs leading-4 text-danger-ink">
-                <WarningCircleIcon weight="fill" className="size-4 shrink-0" />
-                <span>{m.paste_modal_delay_out_of_range({ min: 50, max: 65534 })}</span>
-              </div>
-            ))}
+          {(delayValue < (routerKVMProfile ? 10 : 50) ||
+            delayValue > (routerKVMProfile ? 1000 : 65534)) && (
+            <div className="flex items-start gap-x-1.5 text-xs leading-4 text-danger-ink">
+              <WarningCircleIcon weight="fill" className="size-4 shrink-0" />
+              <span>
+                {m.paste_modal_delay_out_of_range({
+                  min: routerKVMProfile ? 10 : 50,
+                  max: routerKVMProfile ? 1000 : 65534,
+                })}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-x-2">
-          {!guestClipboard?.write && selectedKeyboard && (
+          {!routerKVMProfile && !guestClipboard?.write && selectedKeyboard && (
             <span
               className="flex min-w-0 items-center gap-x-1.5 text-xs leading-4 text-ink-subtle"
               title={m.paste_modal_sending_using_layout({
@@ -187,7 +220,14 @@ export default function PasteModal() {
             size="SM"
             theme="primary"
             text={m.paste_modal_confirm_paste()}
-            disabled={isPasteInProgress}
+            disabled={
+              isPasteInProgress ||
+              (routerKVMProfile &&
+                (!textValue ||
+                  !Number.isInteger(delayValue) ||
+                  delayValue < 10 ||
+                  delayValue > 1000))
+            }
             onClick={onConfirmPaste}
             LeadingIcon={ArrowElbowDownLeftIcon}
           />

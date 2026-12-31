@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 
 import { eventKeyCode, keys } from "@/keyboardMappings";
+import AgentOverlay from "@components/AgentOverlay";
 import {
   KeypressReportMessage,
   MouseReportMessage,
@@ -10,24 +11,25 @@ import {
 } from "@hooks/hidRpc";
 import { useVideoStore } from "@hooks/stores";
 
-import { manualSecret, bootKey, cancelInputSequence } from "./hid-sequences";
+import { cancelInputSequence } from "./hid-sequences";
 import InputReview from "./InputReview";
-import { manualReport, startHID, stopHID, targetSlot, useManualHID } from "./manual-hid";
+import { manualReport, selectedBinding, stopHID, targetSlot, useManualHID } from "./manual-hid";
+import { currentTarget } from "./target-selection";
 import { useRouterKVMTransport } from "./transport";
 // Mounted only in the video surface. Never captures keys from local textboxes.
 export default function ManualInput() {
   const state = useManualHID(s => s.state),
     area = useRef<HTMLDivElement>(null),
     { search, pathname } = useLocation(),
-    [paired, setPaired] = useState(false);
-  const secret = useRef<HTMLInputElement>(null),
-    [delay, setDelay] = useState(40),
-    [boot, setBoot] = useState(59),
-    [more, setMore] = useState(false),
-    [feedback, setFeedback] = useState("");
-  const live = useRouterKVMTransport(s => !s.paused && s.localFrame && s.status === "streaming"),
-    [rel, setRel] = useState(false),
-    [absolute, setAbsolute] = useState(false);
+    paired = useManualHID(s => s.binding === selectedBinding()),
+    rel = useManualHID(s => s.relative || !s.absolute);
+  const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement));
+  useEffect(() => {
+    const refresh = () => setFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", refresh);
+    return () => document.removeEventListener("fullscreenchange", refresh);
+  }, []);
+  const live = useRouterKVMTransport(s => !s.paused && s.localFrame && s.status === "streaming");
   useEffect(() => {
     if (!live) stopHID();
   }, [live]);
@@ -35,12 +37,13 @@ export default function ManualInput() {
     height = useVideoStore(s => s.height);
   useEffect(() => {
     const abort = new AbortController();
-    setPaired(false);
+    const binding = selectedBinding();
+    useManualHID.setState({ binding: null, absolute: false, relative: true });
     void fetch(
       "/routerkvm/hid/status?slot=" +
         encodeURIComponent(targetSlot()) +
         "&monitor=" +
-        encodeURIComponent(new URLSearchParams(search).get("monitor") || "primary"),
+        encodeURIComponent(currentTarget().monitor),
       {
         signal: abort.signal,
         cache: "no-store",
@@ -48,10 +51,18 @@ export default function ManualInput() {
     )
       .then(r => (r.ok ? r.json() : null))
       .then(x => {
-        if (!abort.signal.aborted) {
-          setPaired(x?.paired === true);
-          setAbsolute(x?.absolute === true);
-          if (!x?.absolute) setRel(true);
+        if (
+          !abort.signal.aborted &&
+          live &&
+          pathname === "/" &&
+          x?.paired &&
+          selectedBinding() === binding
+        ) {
+          useManualHID.setState({
+            binding,
+            absolute: x.absolute === true,
+            relative: x.absolute !== true,
+          });
         }
       })
       .catch(() => {});
@@ -64,6 +75,7 @@ export default function ManualInput() {
     document.addEventListener("visibilitychange", hide);
     return () => {
       abort.abort();
+      useManualHID.setState({ binding: null, absolute: false, relative: true });
       stop();
       window.removeEventListener("blur", stop);
       window.removeEventListener("pagehide", stop);
@@ -138,11 +150,20 @@ export default function ManualInput() {
   if (!paired || !live || !width || !height || pathname !== "/") return null;
   return (
     <>
-      {state !== "control" &&
-        (!new URLSearchParams(search).get("monitor") ||
-          new URLSearchParams(search).get("monitor") === "primary") && (
-          <InputReview slot={targetSlot()} />
-        )}{" "}
+      {fullscreen && state === "control" && (
+        <div className="pointer-events-none absolute inset-0 z-40">
+          <AgentOverlay
+            state="person"
+            tokenName=""
+            actionLabel="Release control"
+            onResume={() => stopHID()}
+            onTakeControl={() => {}}
+          />
+        </div>
+      )}
+      {state !== "control" && currentTarget().monitor === "primary" && (
+        <InputReview slot={targetSlot()} />
+      )}
       {state === "control" && (
         <div
           ref={area}
@@ -164,94 +185,6 @@ export default function ManualInput() {
           onWheel={e => manualReport(new WheelReportMessage(-Math.sign(e.deltaY), 0).marshal())}
         />
       )}
-      {state === "control" && (
-        <div className="absolute right-2 bottom-2 z-40 rounded bg-black/90 p-1 text-xs text-white">
-          <button type="button" onClick={() => setMore(!more)}>
-            Input tools
-          </button>
-          {more && (
-            <fieldset className="grid gap-1 p-1">
-              <label>
-                <input
-                  type="checkbox"
-                  disabled={!absolute}
-                  checked={rel || !absolute}
-                  onChange={e => setRel(e.target.checked)}
-                />{" "}
-                Relative pointer {!absolute && "(uncalibrated display layout)"}
-              </label>
-              <label>
-                Preboot key{" "}
-                <select aria-label="Boot key" value={boot} onChange={e => setBoot(+e.target.value)}>
-                  <option value="59">F2</option>
-                  <option value="69">F12</option>
-                  <option value="76">Delete</option>
-                </select>
-              </label>
-              <button
-                onClick={() => {
-                  setFeedback("Sending boot key");
-                  void bootKey(boot).then(ok =>
-                    setFeedback(ok ? "Sequence complete" : "Sequence stopped"),
-                  );
-                }}
-              >
-                Tap for 15 seconds
-              </button>
-              <label>
-                Masked paste (US layout, no Enter)
-                <input ref={secret} type="password" autoComplete="off" maxLength={128} />
-              </label>
-              <label>
-                Inter-key delay (ms)
-                <input
-                  type="number"
-                  min={10}
-                  max={1000}
-                  value={delay}
-                  onChange={e => setDelay(+e.target.value)}
-                />
-              </label>
-              <button
-                onClick={() => {
-                  const el = secret.current;
-                  if (!el) return;
-                  const value = el.value;
-                  el.value = "";
-                  setFeedback("Typing");
-                  void manualSecret(value, delay).then(ok =>
-                    setFeedback(ok ? "Finished" : "Stopped or unsupported text"),
-                  );
-                }}
-              >
-                Type into selected target
-              </button>
-              <button
-                onClick={() => {
-                  cancelInputSequence();
-                  setFeedback("Cancelled");
-                }}
-              >
-                Cancel sequence
-              </button>
-              <span role="status">{feedback}</span>
-            </fieldset>
-          )}
-        </div>
-      )}
-      <button
-        type="button"
-        className="absolute top-2 right-2 z-40 rounded bg-black/80 px-2 py-1 text-xs text-white"
-        onClick={() => (state === "view" || state === "unavailable" ? startHID() : stopHID())}
-      >
-        {state === "control"
-          ? "Release control · Shift Esc"
-          : state === "opening"
-            ? "Cancel connection"
-            : state === "unavailable"
-              ? "Input unavailable · Retry"
-              : "Take control"}
-      </button>
     </>
   );
 }
