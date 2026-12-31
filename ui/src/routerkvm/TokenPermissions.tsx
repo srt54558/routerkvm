@@ -167,7 +167,10 @@ export function TokenPermissions({
         type="password"
         autoComplete="current-password"
         value={password}
-        onChange={e => setPassword(e.target.value)}
+        onChange={e => {
+          setPassword(e.target.value);
+          setError("");
+        }}
       />
       {error && <InlineError text={error} />}
     </ConfirmDialog>
