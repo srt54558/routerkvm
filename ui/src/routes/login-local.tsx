@@ -1,11 +1,11 @@
-import { clearTargetSelection } from "@/routerkvm/target-selection";
 import { EyeIcon } from "@phosphor-icons/react/Eye";
 import { EyeSlashIcon } from "@phosphor-icons/react/EyeSlash";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Form, redirect, useActionData, useLoaderData, useSearchParams } from "react-router";
 import type { ActionFunction, ActionFunctionArgs, LoaderFunction } from "react-router";
 
 import api from "@/api";
+import { clearTargetSelection } from "@/routerkvm/target-selection";
 import { DEVICE_API } from "@/ui.config";
 import { Button } from "@components/Button";
 import ExtLink from "@components/ExtLink";
@@ -24,7 +24,9 @@ const loader: LoaderFunction = async () => {
 
   const deviceRes = await api.GET(`${DEVICE_API}/device`);
   if (deviceRes.ok) return redirect("/");
-  if(import.meta.env.VITE_ROUTERKVM_VIEW_ONLY==="1"){clearTargetSelection();}
+  if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
+    clearTargetSelection();
+  }
   return res;
 };
 
@@ -34,7 +36,8 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
 
   try {
     const response = await api.POST(`${DEVICE_API}/auth/login-local`, {
-      password, ...(formData.get("factor") ? {factor:formData.get("factor")} : {}),
+      password,
+      ...(formData.get("factor") ? { factor: formData.get("factor") } : {}),
     });
 
     if (response.ok) {
@@ -51,9 +54,13 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
       const minutes = Math.ceil(retryAfter / 60);
       return { error: m.local_auth_error_rate_limited({ minutes: minutes.toString() }) };
     } else {
-      if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" && response.status===401) {
-        const denied = await response.json().catch(()=>({}));
-        if (denied.code==="factor_required") return {error:"Enter your authenticator code or an unused recovery code.",factorRequired:true};
+      if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" && response.status === 401) {
+        const denied = await response.json().catch(() => ({}));
+        if (denied.code === "factor_required")
+          return {
+            error: "Enter your authenticator code or an unused recovery code.",
+            factorRequired: true,
+          };
       }
       return { error: m.invalid_password() };
     }
@@ -67,21 +74,37 @@ export default function LoginLocalRoute() {
   const { sku } = useLoaderData() as DeviceStatus;
   const actionData = useActionData() as { error?: string; factorRequired?: boolean } | undefined;
   const [showPassword, setShowPassword] = useState(false);
+  const [showFactor, setShowFactor] = useState(false);
+  const factorInput = useRef<HTMLInputElement>(null);
   const [searchParams] = useSearchParams();
+  useEffect(() => {
+    if (actionData?.factorRequired) setShowFactor(true);
+  }, [actionData?.factorRequired]);
+  useEffect(() => {
+    if (showFactor) factorInput.current?.focus();
+  }, [showFactor]);
   const sessionExpired = searchParams.get("reason") === "session_expired";
 
   return (
     <FlowPage
       title={m.login_welcome_back()}
       sku={sku ?? "jetkvm"}
-      description={import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" ? "Enter your RouterKVM password to view the connected computer." : m.login_enter_password_description()}
-      footer={import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" ? <span>RouterKVM · Private local console</span> :
-        <ExtLink
-          href="https://jetkvm.com/docs/networking/local-access#reset-password"
-          className="hover:underline"
-        >
-          {m.login_forgot_password()}
-        </ExtLink>
+      description={
+        import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1"
+          ? "Enter your RouterKVM password to view the connected computer."
+          : m.login_enter_password_description()
+      }
+      footer={
+        import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" ? (
+          <span>RouterKVM · Private local console</span>
+        ) : (
+          <ExtLink
+            href="https://jetkvm.com/docs/networking/local-access#reset-password"
+            className="hover:underline"
+          >
+            {m.login_forgot_password()}
+          </ExtLink>
+        )
       }
     >
       {sessionExpired && (
@@ -99,7 +122,7 @@ export default function LoginLocalRoute() {
             placeholder={m.login_enter_password()}
             size="LG"
             autoFocus
-            error={actionData?.error}
+            error={actionData?.factorRequired ? undefined : actionData?.error}
             TrailingElm={
               <div
                 onClick={() => setShowPassword(!showPassword)}
@@ -115,7 +138,27 @@ export default function LoginLocalRoute() {
               </div>
             }
           />
-          {import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" && <details open={actionData?.factorRequired||undefined}><summary>Authenticator or recovery code</summary><InputFieldWithLabel label="Code (if two-factor authentication is enabled)" name="factor" type="text" autoComplete="one-time-code" maxLength={64} size="LG" /></details>}
+          {import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" &&
+            (showFactor ? (
+              <InputFieldWithLabel
+                label="Authenticator or recovery code"
+                ref={factorInput}
+                name="factor"
+                type="text"
+                autoComplete="one-time-code"
+                maxLength={64}
+                size="LG"
+                error={actionData?.factorRequired ? actionData.error : undefined}
+              />
+            ) : (
+              <Button
+                size="SM"
+                theme="blank"
+                text="Use an authenticator or recovery code"
+                aria-expanded={false}
+                onClick={() => setShowFactor(true)}
+              />
+            ))}
           <Button
             size="LG"
             theme="primary"

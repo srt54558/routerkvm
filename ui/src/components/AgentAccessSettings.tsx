@@ -1,4 +1,3 @@
-import { routerKVMProfile } from "@/routerkvm/transport";
 import { ArrowUpRightIcon } from "@phosphor-icons/react/ArrowUpRight";
 import { CheckIcon } from "@phosphor-icons/react/Check";
 import { CheckCircleIcon } from "@phosphor-icons/react/CheckCircle";
@@ -13,6 +12,7 @@ import { XIcon } from "@phosphor-icons/react/X";
 import { useRef, useState } from "react";
 
 import { cx } from "@/cva.config";
+import { routerKVMProfile } from "@/routerkvm/transport";
 import { Button } from "@components/Button";
 import Card, { optionTile } from "@components/Card";
 import { ConfirmDialog } from "@components/ConfirmDialog";
@@ -37,7 +37,8 @@ export interface AgentAddress {
 }
 
 export interface AgentToken {
- scopes?:string[]; slots?:string[];
+  scopes?: string[];
+  slots?: string[];
   id: string;
   name: string;
   role: AgentRole;
@@ -59,8 +60,9 @@ interface AgentAccessSettingsProps {
     role: AgentRole,
     client: AgentClientId,
     expiresInDays: number | null,
-    verifyPassword?:string,
+    verifyPassword?: string,
   ) => Promise<{ id: string; secret: string } | null>;
+  readonly onEditPermissions?: (token: AgentToken) => void;
   readonly onRevoke: (id: string) => void;
 }
 
@@ -186,14 +188,21 @@ function addressLabels(addresses: AgentAddress[]) {
   );
 }
 
-const capabilities = routerKVMProfile ? ["View selected screens", "Input when a bridge is paired", "Change supported app settings", "Manage configured targets and integrations"] : [
-  "See the screen",
-  "Type and click",
-  "Power on, off and reset",
-  "Mount disk images",
-  "Change JetKVM settings",
-  "Update or reset the JetKVM",
-];
+const capabilities = routerKVMProfile
+  ? [
+      "View selected screens",
+      "Input when a bridge is paired",
+      "Change supported app settings",
+      "Manage configured targets and integrations",
+    ]
+  : [
+      "See the screen",
+      "Type and click",
+      "Power on, off and reset",
+      "Mount disk images",
+      "Change JetKVM settings",
+      "Update or reset the JetKVM",
+    ];
 
 const roles: {
   value: AgentRole;
@@ -452,7 +461,7 @@ function ConnectFlow({
     step === number ? "current" : step > number ? "done" : "upcoming";
 
   const [creating, setCreating] = useState(false);
-  const [verifyPassword,setVerifyPassword]=useState("");
+  const [verifyPassword, setVerifyPassword] = useState("");
   const createStarted = useRef(false);
   const reopen = (number: number) => (connection || creating ? undefined : () => setStep(number));
   const create = async () => {
@@ -464,7 +473,8 @@ function ConnectFlow({
       tokenName,
       role,
       client.id,
-      expires === "never" ? null : Number(expires), verifyPassword,
+      expires === "never" ? null : Number(expires),
+      verifyPassword,
     );
     setVerifyPassword("");
     createStarted.current = false;
@@ -635,14 +645,25 @@ function ConnectFlow({
                     </span>
                   )}
                 </div>
-                <p className="mt-0.5 text-xs text-ink-muted">{routerKVMProfile ? ({view:"Default target: screen and status only.",control:"Default target: view and input, only when hardware is paired.",admin:"Full app access on every target, including future targets. Not router administration."}[option.value]) : option.effect}</p>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  {routerKVMProfile
+                    ? {
+                        view: "Default target: screen and status only.",
+                        control: "Default target: view and input, only when hardware is paired.",
+                        admin:
+                          "Full app access on every target, including future targets. Not router administration.",
+                      }[option.value]
+                    : option.effect}
+                </p>
                 <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
-                  {capabilities.slice(0, routerKVMProfile && option.value==="control" ? 2 : option.allowed).map(capability => (
-                    <li key={capability} className="flex items-center gap-x-1 text-xs text-ink">
-                      <CheckIcon weight="bold" className="h-3 w-3 shrink-0 text-green-600" />
-                      {capability}
-                    </li>
-                  ))}
+                  {capabilities
+                    .slice(0, routerKVMProfile && option.value === "control" ? 2 : option.allowed)
+                    .map(capability => (
+                      <li key={capability} className="flex items-center gap-x-1 text-xs text-ink">
+                        <CheckIcon weight="bold" className="h-3 w-3 shrink-0 text-green-600" />
+                        {capability}
+                      </li>
+                    ))}
                 </ul>
               </div>
               <Radio checked={role === option.value} />
@@ -663,7 +684,7 @@ function ConnectFlow({
               theme="primary"
               text="Create token"
               loading={creating}
-              disabled={!name.trim() || (routerKVMProfile && role!=="view" && !verifyPassword)}
+              disabled={!name.trim() || (routerKVMProfile && role !== "view" && !verifyPassword)}
               onClick={() => void create()}
             />
             {back}
@@ -704,8 +725,20 @@ function ConnectFlow({
               onChange={next => setExpires(next)}
             />
           </div>
-          <div className="text-xs text-ink-muted">
-            {routerKVMProfile&&role!=="view"&&<label>Confirm your password <input type="password" autoComplete="current-password" value={verifyPassword} onChange={e=>setVerifyPassword(e.target.value)}/></label>} The name shows on the screen while the token is in use.
+          <div className="space-y-3">
+            <p className="text-xs text-ink-muted">
+              The name shows on the screen while the token is in use.
+            </p>
+            {routerKVMProfile && role !== "view" && (
+              <InputFieldWithLabel
+                label="Confirm your password"
+                size="SM"
+                type="password"
+                autoComplete="current-password"
+                value={verifyPassword}
+                onChange={e => setVerifyPassword(e.target.value)}
+              />
+            )}{" "}
           </div>
         </div>
       </Step>
@@ -792,6 +825,7 @@ export default function AgentAccessSettings({
   onEnabledChange,
   onCreate,
   onRevoke,
+  onEditPermissions,
 }: AgentAccessSettingsProps) {
   const isPhone = usePhoneLayout();
   const [connecting, setConnecting] = useState<ConnectKind | null>(null);
@@ -812,7 +846,11 @@ export default function AgentAccessSettings({
     <>
       <SettingsPageHeader
         title="Agents and API"
-        description={routerKVMProfile ? "Control what each agent may view or change. Existing view tokens keep their original permissions." : "Let an AI agent or your own code see and operate the connected computer."}
+        description={
+          routerKVMProfile
+            ? "Control what each agent may view or change. Existing view tokens keep their original permissions."
+            : "Let an AI agent or your own code see and operate the connected computer."
+        }
       />
 
       <SettingsSection>
@@ -863,7 +901,7 @@ export default function AgentAccessSettings({
       {enabled && tokens.length > 0 && (
         <SettingsSection>
           {tokens.map(token => (
-            <div key={token.id} className="flex items-center justify-between gap-x-4">
+            <div key={token.id} className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-x-3">
                 <ClientLogo client={clientById(token.client)} />
                 <div className="min-w-0">
@@ -894,19 +932,30 @@ export default function AgentAccessSettings({
                   </div>
                 </div>
               </div>
-              <Button
-                size="XS"
-                theme="light"
-                text={expiry(token.expiresAt)?.expired ? "Remove" : "Revoke"}
-                onClick={() => {
-                  if (expiry(token.expiresAt)?.expired) {
-                    revoke(token.id);
-                    return;
-                  }
-                  setRevoking(token);
-                  setRevokeOpen(true);
-                }}
-              />
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                {onEditPermissions && !expiry(token.expiresAt)?.expired && (
+                  <Button
+                    size="XS"
+                    theme="light"
+                    text="Permissions"
+                    aria-label={`Edit permissions for ${token.name}`}
+                    onClick={() => onEditPermissions(token)}
+                  />
+                )}
+                <Button
+                  size="XS"
+                  theme="light"
+                  text={expiry(token.expiresAt)?.expired ? "Remove" : "Revoke"}
+                  onClick={() => {
+                    if (expiry(token.expiresAt)?.expired) {
+                      revoke(token.id);
+                      return;
+                    }
+                    setRevoking(token);
+                    setRevokeOpen(true);
+                  }}
+                />
+              </div>
             </div>
           ))}
           {!connecting && (

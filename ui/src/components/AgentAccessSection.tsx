@@ -1,9 +1,11 @@
-import { TokenPolicyEditor,CommandAuditPanel } from "@/routerkvm/LocalSecurity";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { routerKVMProfile } from "@/routerkvm/transport";
 import { isOnDevice } from "@/main";
 import notifications from "@/notifications";
+import { CommandAuditPanel } from "@/routerkvm/CommandAudit";
+import { securityRpc } from "@/routerkvm/securityRpc";
+import { TokenPermissions } from "@/routerkvm/TokenPermissions";
+import { routerKVMProfile } from "@/routerkvm/transport";
 import { callJsonRpc } from "@/utils/jsonrpc";
 import AgentAccessSettings, {
   AgentAddress,
@@ -20,7 +22,8 @@ interface ApiAccessState {
     id: string;
     name: string;
     role: AgentRole;
-    scopes?:string[];slots?:string[];
+    scopes?: string[];
+    slots?: string[];
     client: AgentClientId;
     lastUsedAt: string | null;
     expiresAt: string | null;
@@ -40,9 +43,8 @@ interface TLSState {
 const refreshMs = 3000;
 
 async function rpc<T>(method: string, params?: Record<string, unknown>): Promise<T> {
-  const response = routerKVMProfile
-    ? await fetch("/flint/rpc", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({jsonrpc:"2.0",id:1,method,params:params ?? {}})}).then(async r=>{if(!r.ok)throw new Error("Local session required");return r.json() as Promise<{result:T;error?:{message:string;data?:unknown}}>})
-    : await callJsonRpc<T>({ method, params });
+  if (routerKVMProfile) return securityRpc<T>(method, params);
+  const response = await callJsonRpc<T>({ method, params });
   if (response.error) {
     const detail = response.error.data;
     throw new Error(typeof detail === "string" && detail ? detail : response.error.message);
@@ -53,6 +55,7 @@ async function rpc<T>(method: string, params?: Record<string, unknown>): Promise
 const date = (value: string | null) => (value ? new Date(value) : null);
 
 export default function AgentAccessSection() {
+  const [editing, setEditing] = useState<AgentToken | null>(null);
   const [access, setAccess] = useState<ApiAccessState | null>(null);
   const [mdns, setMdns] = useState<mDNSMode>("unknown");
   const [tailscale, setTailscale] = useState<TailscaleStatus | null>(null);
@@ -92,8 +95,8 @@ export default function AgentAccessSection() {
   useEffect(() => {
     if (routerKVMProfile) {
       void refresh();
-      const timer=setInterval(()=>void refresh(),refreshMs);
-      return ()=>clearInterval(timer);
+      const timer = setInterval(() => void refresh(), refreshMs);
+      return () => clearInterval(timer);
     }
     let lastTlsRead = 0;
     const readTls = async () => {
@@ -125,9 +128,11 @@ export default function AgentAccessSection() {
 
   const trustedName =
     tls?.mode === "tailscale" && tls.tailscale?.state === "on" ? tls.tailscale.domain : undefined;
-  const browserAddress = routerKVMProfile ? window.location.origin : `${
-    window.location.hostname === trustedName ? "https" : "http"
-  }://${window.location.hostname}`;
+  const browserAddress = routerKVMProfile
+    ? window.location.origin
+    : `${
+        window.location.hostname === trustedName ? "https" : "http"
+      }://${window.location.hostname}`;
 
   const addresses = useMemo(() => {
     const list: AgentAddress[] = [];
@@ -168,7 +173,9 @@ export default function AgentAccessSection() {
       (access?.tokens ?? []).map(token => ({
         id: token.id,
         name: token.name,
-        role: token.role,scopes:token.scopes,slots:token.slots,
+        role: token.role,
+        scopes: token.scopes,
+        slots: token.slots,
         client: token.client,
         lastUsedAt: date(token.lastUsedAt),
         expiresAt: date(token.expiresAt),
@@ -179,31 +186,53 @@ export default function AgentAccessSection() {
   if (!access || addresses.length === 0) return null;
 
   return (
-    <><AgentAccessSettings
-      enabled={access.enabled}
-      tokens={tokens}
-      addresses={addresses}
-      defaultAddress={defaultAddress}
-      hostname={hostname}
-      throughCloud={!isOnDevice}
-      onEnabledChange={enabled => void change("setApiAccessEnabled", { enabled })}
-      onCreate={async (name, role, client, expiresInDays, verifyPassword) => {
-        try {
-          const created = await rpc<{ id: string; token: string }>("createApiToken", {
-            name,
-            role,
-            client,
-            expiresInDays: expiresInDays ?? 0,
-            ...(routerKVMProfile && role!=="view" ? {password:verifyPassword,scopes:role==="admin"?["*"]:["view","input"],slots:role==="admin"?["*"]:["default"]}:{}),
-          });
-          await refresh();
-          return { id: created.id, secret: created.token };
-        } catch (error) {
-          notifications.error(error instanceof Error ? error.message : String(error));
-          return null;
-        }
-      }}
-      onRevoke={id => void change("revokeApiToken", { id })}
-    />{routerKVMProfile&&<><TokenPolicyEditor tokens={tokens} refresh={()=>void refresh()}/><CommandAuditPanel/></>}</>
+    <>
+      <AgentAccessSettings
+        enabled={access.enabled}
+        tokens={tokens}
+        addresses={addresses}
+        defaultAddress={defaultAddress}
+        hostname={hostname}
+        throughCloud={!isOnDevice}
+        onEnabledChange={enabled => void change("setApiAccessEnabled", { enabled })}
+        onCreate={async (name, role, client, expiresInDays, verifyPassword) => {
+          try {
+            const created = await rpc<{ id: string; token: string }>("createApiToken", {
+              name,
+              role,
+              client,
+              expiresInDays: expiresInDays ?? 0,
+              ...(routerKVMProfile && role !== "view"
+                ? {
+                    password: verifyPassword,
+                    scopes: role === "admin" ? ["*"] : ["view", "input"],
+                    slots: role === "admin" ? ["*"] : ["default"],
+                  }
+                : {}),
+            });
+            await refresh();
+            return { id: created.id, secret: created.token };
+          } catch (error) {
+            notifications.error(error instanceof Error ? error.message : String(error));
+            return null;
+          }
+        }}
+        onEditPermissions={routerKVMProfile ? setEditing : undefined}
+        onRevoke={id => void change("revokeApiToken", { id })}
+      />
+      {routerKVMProfile && (
+        <>
+          {editing && access.enabled && tokens.some(t => t.id === editing.id) && (
+            <TokenPermissions
+              key={editing.id}
+              token={editing}
+              onClose={() => setEditing(null)}
+              onSaved={() => void refresh()}
+            />
+          )}
+          <CommandAuditPanel />
+        </>
+      )}
+    </>
   );
 }

@@ -1,43 +1,180 @@
-import { useState,useEffect } from "react";
-type Result=Record<string,unknown>;
-export async function securityRPC(method:string,params:Record<string,unknown>={}):Promise<unknown>{
- const r=await fetch("/flint/rpc",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});const j=await r.json();if(!r.ok||j.error)throw new Error(j.error?.message??"Request failed");return j.result;
-}
-export function SecondFactorSettings(){
- const [enabled,E]=useState(false),[ready,R]=useState(false),[password,P]=useState(""),[code,C]=useState(""),[key,K]=useState(""),[path,Q]=useState(""),[codes,B]=useState<string[]>([]),[message,M]=useState(""),[busy,S]=useState(false);
- const refresh=async()=>{const v=await securityRPC("getSecondFactor") as Result;E(v.enabled===true);R(true)};
- useEffect(()=>{void refresh().catch(()=>M("Status unavailable"))},[]);
- const submit=async()=>{if(busy)return;S(true);M("");try{
- if(enabled){await securityRPC("disableSecondFactor",{password,code});M("Two-factor authentication disabled");B([])}
- else if(key){const v=await securityRPC("confirmSecondFactor",{code}) as Result;B(v.recoveryCodes as string[]);K("");Q("");M("Enabled. Save these single-use recovery codes offline now.")}
- else {const v=await securityRPC("beginSecondFactor",{password}) as Result;K(String(v.secret));Q(String(v.qrPath));M("Scan locally, then enter a code. Setup expires in five minutes.")}
- await refresh();
- }catch(e){M(e instanceof Error?e.message:"Update failed")}finally{P("");C("");S(false)}};
- return <details className="space-y-2 rounded-lg border p-3"><summary>Authenticator app (TOTP): {ready?(enabled?"enabled":"off"):"loading"}</summary>
- <p>Codes are checked on this router. An accurate clock is required. Recovery codes work once.</p>
- {key&&<><svg aria-label="Authenticator setup QR" width="172" height="172" viewBox="-12 -12 256 256" style={{background:"white"}}><path d={path} fill="black"/></svg><p>Manual setup key: <code>{key}</code></p></>}
- {!key&&<label>Confirm current password <input type="password" autoComplete="current-password" value={password} onChange={e=>P(e.target.value)}/></label>}
- {(enabled||key)&&<label>Authenticator or recovery code <input autoComplete="one-time-code" value={code} onChange={e=>C(e.target.value)}/></label>}
- <button type="button" disabled={!ready||busy} onClick={()=>void submit()}>{enabled?"Disable second factor":key?"Verify and enable":"Start setup"}</button>
- {message&&<p role="status">{message}</p>}{codes.length>0&&<><pre>{codes.join("\n")}</pre><button onClick={()=>B([])}>I saved the codes</button></>}</details>
-}
-type Token={id:string;name:string;role:string;scopes?:string[];slots?:string[]};
-export function TokenPolicyEditor({tokens,refresh}:{tokens:Token[];refresh:()=>void}){
- const [id,I]=useState(""),[role,R]=useState("view"),[scopes,S]=useState("view"),[slots,L]=useState("default"),[pass,P]=useState(""),[msg,M]=useState("");const list=(s:string)=>s.split(",").map(x=>x.trim()).filter(Boolean);
- function select(id:string){I(id);const t=tokens.find(x=>x.id===id);R(t?.role??"view");S((t?.scopes??["view","diagnostics"]).join(","));L((t?.slots??["default"]).join(","));P("");M("")}
- return <details className="rounded-lg border p-3 space-y-3"><summary>Existing token permissions</summary>
- <p>Changes apply to this token without changing its secret. Full app authority never grants router administration. A wildcard target includes future profiles.</p>
- <label>Token <select value={id} onChange={e=>select(e.target.value)}><option value="">Select a token</option>{tokens.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
- {id&&<><label>Role <select value={role} onChange={e=>R(e.target.value)}>{["view","control","admin"].map(x=><option key={x}>{x}</option>)}</select></label>
- <label>Scopes (comma-separated) <input value={scopes} onChange={e=>S(e.target.value)}/></label><p>view, diagnostics, input, media, power, settings, devices, integrations. Only admin may use * for all supported actions.</p>
- <label>Target slot IDs <input value={slots} onChange={e=>L(e.target.value)}/></label><label>Confirm password <input type="password" value={pass} onChange={e=>P(e.target.value)}/></label>
- <button onClick={async()=>{try{await securityRPC("setApiTokenPolicy",{id,role,scopes:list(scopes),slots:list(slots),password:pass});M("Saved");refresh()}catch(e){M(e instanceof Error?e.message:"Failed")}finally{P("")}}}>Apply permissions</button></>}{msg&&<p role="status">{msg}</p>}</details>
-}
-export function CommandAuditPanel(){
- const [log,L]=useState(""),[err,E]=useState(""),[paused,P]=useState<boolean|null>(null);
- async function get(){try{const [events,state]=await Promise.all([securityRPC("getCommandAudit"),securityRPC("getAgentInputPaused")]);L(JSON.stringify(events,null,2));P(state===true);E("")}catch{E("Audit unavailable")}}
- async function pause(b:boolean){try{await securityRPC("setAgentInputPaused",{paused:b});await get()}catch{E("Unable to change agent input state")}}
- return <details onToggle={e=>{if(e.currentTarget.open)void get()}} className="rounded-lg border p-3 space-y-2"><summary>Local command audit and agent input</summary>
- <p role="status">{paused===null?"Input status unknown":paused?"Agent input is paused.":"Agent input is allowed when a target is paired and the operator approves."}</p><button disabled={paused===true} onClick={()=>void pause(true)}>Pause all agent input</button> <button disabled={paused!==true} onClick={()=>void pause(false)}>Allow agent input</button>
- <p>Recent app operations, in memory. Parameters and captured contents are never stored.</p><button onClick={()=>void get()}>Read events</button> <button onClick={async()=>{if(!window.confirm("Clear the command audit?"))return;try{await securityRPC("clearCommandAudit",{confirm:true});await get()}catch{E("Unable to clear events")}}}>Clear events</button> <button disabled={!log} onClick={()=>{const u=URL.createObjectURL(new Blob([log],{type:"application/json"}));const a=document.createElement("a");a.href=u;a.download="routerkvm-audit.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}}>Export JSON</button>{err&&<p role="alert">{err}</p>}<pre className="max-h-64 overflow-auto">{log}</pre></details>
+import { useCallback, useEffect, useState } from "react";
+
+import { Button } from "@components/Button";
+import { ConfirmDialog } from "@components/ConfirmDialog";
+import { CopyField } from "@components/CopyField";
+import { InlineError } from "@components/InlineError";
+import { InputFieldWithLabel } from "@components/InputField";
+import { SettingsItem } from "@components/SettingsItem";
+import { SettingsSection } from "@components/SettingsSection";
+
+import { securityRpc, errorMessage } from "./securityRpc";
+
+type Enrollment = { secret: string; qrPath: string };
+
+export function SecondFactorSettings() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
+  const [recovery, setRecovery] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const refresh = useCallback(async () => {
+    try {
+      setError("");
+      setEnabled((await securityRpc<{ enabled: boolean }>("getSecondFactor")).enabled);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }, []);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  const close = () => {
+    if (busy) return;
+    setOpen(false);
+    setPassword("");
+    setCode("");
+    setError("");
+    setEnrollment(null);
+  };
+  async function submit() {
+    if (busy || enabled === null) return;
+    if (!enrollment && !password) {
+      setError("Enter your current password.");
+      return;
+    }
+    if ((enabled || enrollment) && !code.trim()) {
+      setError("Enter your code.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      if (enabled) {
+        await securityRpc("disableSecondFactor", { password, code });
+        setEnabled(false);
+        setOpen(false);
+        setRecovery([]);
+      } else if (enrollment) {
+        const { recoveryCodes } = await securityRpc<{ recoveryCodes: string[] }>(
+          "confirmSecondFactor",
+          { code },
+        );
+        setEnabled(true);
+        setEnrollment(null);
+        setOpen(false);
+        setRecovery(recoveryCodes);
+      } else {
+        setEnrollment(await securityRpc<Enrollment>("beginSecondFactor", { password }));
+      }
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setPassword("");
+      setCode("");
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <SettingsSection title="Two-factor authentication">
+        <SettingsItem
+          title="Authenticator app"
+          description="Require a one-time code when signing in to this console."
+          badge={enabled === null ? undefined : enabled ? "On" : "Off"}
+          badgeTheme={enabled ? "success" : "neutral"}
+          action={
+            <Button
+              size="SM"
+              theme="light"
+              disabled={enabled === null}
+              text={enabled ? "Turn off" : "Set up"}
+              aria-label={enabled ? "Turn off authenticator" : "Set up authenticator"}
+              onClick={() => setOpen(true)}
+            />
+          }
+        />
+        {!open && error && <InlineError text={error} onRetry={() => void refresh()} />}
+      </SettingsSection>
+      <ConfirmDialog
+        open={open}
+        onClose={close}
+        variant={enabled ? "danger" : "info"}
+        wide
+        title={
+          enabled
+            ? "Turn off two-factor authentication?"
+            : enrollment
+              ? "Scan with your authenticator"
+              : "Set up two-factor authentication"
+        }
+        description={
+          enabled
+            ? "Confirm your password and a current authenticator or recovery code."
+            : enrollment
+              ? "Scan this code, then enter the six-digit code from your app within five minutes."
+              : "Confirm your password to pair an authenticator app with this router."
+        }
+        isConfirming={busy}
+        confirmText={enabled ? "Turn off" : enrollment ? "Verify and enable" : "Continue"}
+        onConfirm={() => void submit()}
+      >
+        {enrollment ? (
+          <>
+            <div className="flex justify-center">
+              <svg
+                role="img"
+                aria-label="Authenticator setup QR code"
+                width="172"
+                height="172"
+                viewBox="-12 -12 256 256"
+                className="rounded-lg bg-white"
+              >
+                <path d={enrollment.qrPath} fill="black" />
+              </svg>
+            </div>
+            <p>Can’t scan the code? Enter this key manually:</p>
+            <CopyField value={enrollment.secret} />
+          </>
+        ) : (
+          <InputFieldWithLabel
+            label="Current password"
+            autoFocus
+            autoComplete="current-password"
+            type="password"
+            value={password}
+            onChange={e => setPassword(e.target.value)}
+          />
+        )}
+        {(enabled || enrollment) && (
+          <InputFieldWithLabel
+            label={enabled ? "Authenticator or recovery code" : "Authenticator code"}
+            inputMode={enabled ? "text" : "numeric"}
+            autoComplete="one-time-code"
+            value={code}
+            onChange={e => setCode(e.target.value)}
+          />
+        )}
+        {error && <InlineError text={error} />}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={recovery.length > 0}
+        onClose={() => {}}
+        onConfirm={() => setRecovery([])}
+        cancelText={null}
+        confirmText="I saved the codes"
+        title="Save your recovery codes"
+        description="Keep these somewhere safe. Each code works once if you lose access to your authenticator."
+      >
+        <ul className="grid grid-cols-2 gap-2 rounded-lg bg-surface p-3 font-mono text-sm text-ink select-all">
+          {recovery.map(item => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </ConfirmDialog>
+    </>
+  );
 }
