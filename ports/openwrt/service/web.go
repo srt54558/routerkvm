@@ -74,6 +74,22 @@ func newApp(h *hub, dir, host, cidr string, opts kvm.OpenWrtOptions) (*app, erro
 	if e := a.initTargets(filepath.Dir(opts.ConfigPath)); e != nil {
 		return nil, e
 	}
+	a.haHub = a.hubFor
+	a.haMAC = func(slot string) string {
+		p, ok := a.targets.Get(slot)
+		if !ok {
+			return ""
+		}
+		return p.WakeMAC
+	}
+	a.hidBinding = func(slot string) (hidbridge.Binding, bool) {
+		b, ok := a.currentHIDBinding(slot)
+		if !ok {
+			return hidbridge.Binding{}, false
+		}
+		x := hidbridge.Binding{Path: b.Path, Interface: b.Interface, VIDPID: b.VIDPID, Serial: b.Serial}
+		return x, x.Valid()
+	}
 	a.initReadAPI()
 	return a, nil
 }

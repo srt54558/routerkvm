@@ -5,7 +5,7 @@ package service
 import (
 	"context"
 	"encoding/binary"
-	"errors"
+
 	"net/http"
 	"time"
 
@@ -26,11 +26,9 @@ func mediaHeader(seq uint32, now time.Time, w, h int) [24]byte {
 	return b
 }
 func (a *app) mediaHub(r *http.Request) (*hub, error) {
-	if r.URL.Query().Get("slot") != "" || r.URL.Query().Get("monitor") != "" {
-		return nil, errors.New("source not paired")
-	}
-	return a.h, nil
+	return a.hubFor(targetQuery(r))
 }
+
 func (a *app) videoWS(w http.ResponseWriter, r *http.Request) {
 	if !a.authorized(r) {
 		http.Error(w, "Unauthorized", 401)
