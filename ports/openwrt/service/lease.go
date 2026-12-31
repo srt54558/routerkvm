@@ -12,14 +12,20 @@ import (
 )
 
 type lease struct {
-	owner   string
-	created time.Time
-	cancel  context.CancelFunc
+	slot, monitor string
+	owner         string
+	created       time.Time
+	cancel        context.CancelFunc
 }
 
 func (a *app) openView(w http.ResponseWriter, r *http.Request) {
 	if !a.authorized(r) {
 		j(w, 401, map[string]bool{"ok": false})
+		return
+	}
+	slot, monitor := targetQuery(r)
+	if _, e := a.hubFor(slot, monitor); e != nil {
+		http.Error(w, e.Error(), 409)
 		return
 	}
 	c, _ := r.Cookie(a.core.CookieName(r))
@@ -46,7 +52,7 @@ func (a *app) openView(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Viewer limit", 429)
 		return
 	}
-	a.leases[id] = &lease{owner: c.Value, created: now}
+	a.leases[id] = &lease{owner: c.Value, created: now, slot: slot, monitor: monitor}
 	j(w, 200, map[string]string{"id": id})
 }
 func (a *app) stopView(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +89,8 @@ func (a *app) claim(r *http.Request) (context.Context, func(), bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	v := a.leases[id]
-	if v == nil || v.owner != c.Value || v.cancel != nil || time.Since(v.created) > 30*time.Second {
+	slot, monitor := targetQuery(r)
+	if v == nil || v.slot != slot || v.monitor != monitor || v.owner != c.Value || v.cancel != nil || time.Since(v.created) > 30*time.Second {
 		return nil, nil, false
 	}
 	ctx, cancel := context.WithCancel(r.Context())

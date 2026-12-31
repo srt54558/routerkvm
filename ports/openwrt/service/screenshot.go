@@ -11,7 +11,12 @@ import (
 func (a *app) screenshot(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	b, err := a.h.snapshotJPEG(ctx)
+	h, e := a.hubFor(targetQuery(r))
+	if e != nil {
+		http.Error(w, e.Error(), 409)
+		return
+	}
+	b, err := h.snapshotJPEG(ctx)
 	if err != nil {
 		http.Error(w, "No fresh frame available", 503)
 		return

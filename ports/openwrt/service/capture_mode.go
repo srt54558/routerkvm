@@ -73,6 +73,8 @@ type modeState struct {
 func (h *hub) modeState(discover bool) modeState {
 	h.mu.Lock()
 	s := modeState{Selected: h.wanted}
+	getModes := h.modes
+	disabled := h.disabled
 	if h.negotiated != nil && h.state == "streaming" && time.Since(h.last) < 3500*time.Millisecond {
 		cp := *h.negotiated
 		s.Active = &cp
@@ -80,8 +82,8 @@ func (h *hub) modeState(discover bool) modeState {
 		s.MeasuredBPS = h.measuredBPS
 	}
 	h.mu.Unlock()
-	if discover {
-		all, e := h.modes()
+	if discover && !disabled {
+		all, e := getModes()
 		if e != nil {
 			s.DiscoveryError = "Capture device or descriptors unavailable"
 		} else {
@@ -160,6 +162,10 @@ func (h *hub) changeMode(ctx context.Context, want CaptureMode) error {
 		return errors.New("mode not advertised by connected device")
 	}
 	h.mu.Lock()
+	if h.disabled {
+		h.mu.Unlock()
+		return errors.New("source binding expired")
+	}
 	old := h.wanted
 	pin := make(chan []byte, 1)
 	h.clients[pin] = false
@@ -229,9 +235,14 @@ func (a *app) captureHTTP(w http.ResponseWriter, r *http.Request) bool {
 		j(w, 401, map[string]string{"code": "session_expired"})
 		return true
 	}
+	h, e := a.hubFor(targetQuery(r))
+	if e != nil {
+		http.Error(w, e.Error(), 409)
+		return true
+	}
 	switch r.Method {
 	case "GET":
-		j(w, 200, a.h.modeState(true))
+		j(w, 200, h.modeState(true))
 	case "POST":
 		var m CaptureMode
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
@@ -242,11 +253,11 @@ func (a *app) captureHTTP(w http.ResponseWriter, r *http.Request) bool {
 		}
 		// Scope the longer response deadline to hardware negotiation only.
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(16 * time.Second))
-		if e := a.h.changeMode(r.Context(), m); e != nil {
+		if e := h.changeMode(r.Context(), m); e != nil {
 			j(w, 409, map[string]string{"error": e.Error()})
 			return true
 		}
-		j(w, 200, a.h.modeState(true))
+		j(w, 200, h.modeState(true))
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "Method not allowed", 405)

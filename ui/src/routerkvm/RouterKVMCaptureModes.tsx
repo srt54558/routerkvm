@@ -1,3 +1,4 @@
+import {targetURL} from "./target-selection";
 import { useCallback, useEffect, useState } from "react";
 import { SettingsItem } from "@components/SettingsItem";
 import { Select } from "@components/Select";
@@ -22,7 +23,7 @@ export default function RouterKVMCaptureModes() {
   const [actionError, setActionError] = useState("");
 
   const refresh = useCallback(async (signal: AbortSignal) => {
-    const response = await fetch("/flint/capture-modes", { signal, cache: "no-store" });
+    const response = await fetch(targetURL("/flint/capture-modes"), { signal, cache: "no-store" });
     if (!response.ok) throw Error(response.status === 401 ? "Session expired" : "Capture modes unavailable");
     const data = (await response.json()) as ModeState;
     if (!signal.aborted) {
@@ -51,7 +52,7 @@ export default function RouterKVMCaptureModes() {
     setBusy(true);
     setActionError("");
     try {
-      const response = await fetch("/flint/capture-modes", {
+      const response = await fetch(targetURL("/flint/capture-modes"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(selected),

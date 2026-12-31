@@ -146,13 +146,21 @@ func parseUVCDescriptors(b []byte, config int) ([]descriptorMode, error) {
 }
 
 func findCaptureDevice() (captureDevice, error) {
-	dirs, _ := filepath.Glob("/sys/bus/usb/devices/*")
+	return findDevice("/sys/bus/usb/devices", "")
+}
+func findDevice(root, port string) (captureDevice, error) {
+	var selected captureDevice
+	n := 0
+	dirs, _ := filepath.Glob(filepath.Join(root, "*"))
 	vid, pid, _ := strings.Cut(driver.ID(), ":")
 	val := func(dir, key string) string {
 		b, _ := os.ReadFile(filepath.Join(dir, key))
 		return strings.TrimSpace(string(b))
 	}
 	for _, d := range dirs {
+		if port != "" && filepath.Base(d) != port {
+			continue
+		}
 		if val(d, "idVendor") != vid || val(d, "idProduct") != pid {
 			continue
 		}
@@ -168,9 +176,13 @@ func findCaptureDevice() (captureDevice, error) {
 		if e != nil || conf < 1 || conf > 255 {
 			continue
 		}
-		return captureDevice{fmt.Sprintf("/dev/bus/usb/%03d/%03d", bus, num), d, conf}, nil
+		selected = captureDevice{fmt.Sprintf("/dev/bus/usb/%03d/%03d", bus, num), d, conf}
+		n++
 	}
-	return captureDevice{}, errors.New("capture unplugged")
+	if n == 1 {
+		return selected, nil
+	}
+	return captureDevice{}, errors.New("capture absent or ambiguous; pair a USB port")
 }
 func (d captureDevice) modes() ([]descriptorMode, error) {
 	f, e := os.Open(filepath.Join(d.sysfs, "descriptors"))

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	kvm "github.com/jetkvm/kvm"
+	"github.com/jetkvm/kvm/ports/openwrt/targets"
 	"io"
 	"net/http"
 	"net/netip"
@@ -23,6 +24,8 @@ import (
 )
 
 type app struct {
+	targets        *targets.Store
+	targetRuntime  registryRuntime
 	diag           diagnostics
 	automation     http.Handler
 	apiLog         *diagState
@@ -59,8 +62,11 @@ func newApp(h *hub, dir, host, cidr string, opts kvm.OpenWrtOptions) (*app, erro
 		sh := sha256.Sum256(v[1])
 		csp += " 'sha256-" + base64.StdEncoding.EncodeToString(sh[:]) + "'"
 	}
-	csp += "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' wss://" + host + "; worker-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
+	csp += "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' wss://" + host + "; worker-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
 	a := &app{apiLog: diag, h: h, dir: dir, host: host, csp: csp, lan: p, core: core, leases: map[string]*lease{}}
+	if e := a.initTargets(filepath.Dir(opts.ConfigPath)); e != nil {
+		return nil, e
+	}
 	a.initReadAPI()
 	return a, nil
 }
@@ -127,6 +133,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.serveDiagnostics(w, r)
 		return
 	}
+	if a.targetHTTP(w, r) {
+		return
+	}
 	if a.captureHTTP(w, r) || a.readAutomation(w, r) {
 		return
 	}
@@ -156,7 +165,12 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if p == "/flint/status" {
-			j(w, 200, a.h.status())
+			h, e := a.hubFor(targetQuery(r))
+			if e != nil {
+				http.Error(w, e.Error(), 409)
+				return
+			}
+			j(w, 200, h.status())
 			return
 		}
 		if r.Method != "GET" {
@@ -202,7 +216,12 @@ func (a *app) stream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	ch, leave, e := a.h.sub()
+	h, e := a.hubFor(targetQuery(r))
+	if e != nil {
+		http.Error(w, e.Error(), 409)
+		return
+	}
+	ch, leave, e := h.sub()
 	if e != nil {
 		http.Error(w, "Viewer limit", 429)
 		return

@@ -9,9 +9,9 @@ export function RouterBrand({ compact = false }: { compact?: boolean }) {
   );
 }
 
-export function RouterIllustration() {
+export function RouterIllustration({compact=false}:{compact?:boolean}) {
   return (
-    <div className="relative grid h-full min-h-[560px] place-items-center overflow-hidden rounded-md bg-surface">
+    <div className={`relative grid h-full place-items-center overflow-hidden rounded-md bg-surface ${compact?"min-h-[220px]":"min-h-[560px]"}`}>
       <div className="absolute inset-0 opacity-30" style={{ backgroundImage: "radial-gradient(var(--color-ink-subtle) 0.8px, transparent 1px)", backgroundSize: "16px 16px", maskImage: "radial-gradient(ellipse at center, black, transparent 70%)" }} />
       <svg viewBox="0 0 400 320" className="relative w-4/5 max-w-[500px] text-accent" fill="none" aria-hidden>
         <rect x="83" y="46" width="234" height="146" rx="14" className="fill-canvas stroke-line-strong" strokeWidth="2"/>

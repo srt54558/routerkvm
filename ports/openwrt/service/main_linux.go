@@ -234,7 +234,7 @@ func broker() error {
 	if err := listenUpdates(); err != nil {
 		return err
 	}
-	sem := make(chan struct{}, 1)
+	sem := make(chan struct{}, 4)
 	for {
 		c, e := l.AcceptUnix()
 		if e != nil {
@@ -259,17 +259,27 @@ func signalErr(c net.Conn, code byte) {
 func capture(c *net.UnixConn) {
 	defer c.Close()
 	_ = c.SetReadDeadline(time.Now().Add(time.Second))
-	want, e := readModeRequest(c)
+	want, binding, e := readCaptureRequest(c)
 	if e != nil {
 		signalErr(c, 5)
 		return
 	}
 	_ = c.SetReadDeadline(time.Time{})
-	d, e := findCaptureDevice()
+	var d captureDevice
+	if binding.Path == "" {
+		d, e = findCaptureDevice()
+	} else {
+		d, e = findCaptureBinding(binding)
+	}
 	if e != nil {
 		signalErr(c, 1)
 		return
 	}
+	if !claimUSB(d.sysfs) {
+		signalErr(c, 2)
+		return
+	}
+	defer freeUSB(d.sysfs)
 	all, e := d.modes()
 	if e != nil {
 		signalErr(c, 5)

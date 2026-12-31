@@ -69,7 +69,7 @@ export default function LoginLocalRoute() {
       title={m.login_welcome_back()}
       sku={sku ?? "jetkvm"}
       description={import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" ? "Enter your RouterKVM password to view the connected computer." : m.login_enter_password_description()}
-      footer={import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" ? <span>RouterKVM · Local, view-only console</span> :
+      footer={import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" ? <span>RouterKVM · Private local console</span> :
         <ExtLink
           href="https://jetkvm.com/docs/networking/local-access#reset-password"
           className="hover:underline"

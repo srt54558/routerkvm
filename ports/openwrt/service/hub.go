@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/jetkvm/kvm/ports/openwrt/targets"
 	"io"
 	"net"
 	"sync"
@@ -16,6 +17,8 @@ const maxFrame = 4200000
 const maxViewers = 4
 
 type hub struct {
+	binding                     targets.Binding
+	disabled                    bool
 	mu                          sync.Mutex
 	changeMu                    sync.Mutex
 	wanted                      CaptureMode
@@ -52,6 +55,9 @@ func (h *hub) sub() (chan []byte, func(), error) {
 func (h *hub) subscribe(viewer bool) (chan []byte, func(), error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.disabled {
+		return nil, nil, errors.New("monitor not paired")
+	}
 	n := h.viewerCountLocked()
 	if (viewer && n >= maxViewers) || (!viewer && len(h.clients)-n >= 2) {
 		return nil, nil, errors.New("viewer limit")
@@ -101,7 +107,7 @@ func (h *hub) restartLocked() {
 		ctx, cancel := context.WithCancel(context.Background())
 		h.cancel = cancel
 		h.state = "connecting"
-		go h.pump(ctx, h.run, h.wanted)
+		go h.pumpSource(ctx, h.run, h.wanted, h.binding)
 	}
 }
 func (h *hub) set(run uint64, s string) {
@@ -185,13 +191,15 @@ func (h *hub) status() stats {
 	return s
 }
 func (h *hub) pump(ctx context.Context, run uint64, want CaptureMode) {
+	h.pumpSource(ctx, run, want, targets.Binding{})
+}
+func (h *hub) pumpSource(ctx context.Context, run uint64, want CaptureMode, binding targets.Binding) {
 	for ctx.Err() == nil {
 		c, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", h.socket)
 		if err == nil {
 			stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 			_ = c.SetWriteDeadline(time.Now().Add(time.Second))
-			req := modeRequest(want)
-			if _, err = c.Write(req[:]); err == nil {
+			if err = writeCaptureRequest(c, binding, want); err == nil {
 				h.receive(c, run, want)
 			} else {
 				h.set(run, "capture-offline")

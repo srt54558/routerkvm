@@ -206,7 +206,7 @@ export function FlowPage({
               >
                 {intro && (
                   <div className="grid min-h-[220px] flex-1 lg:hidden">
-                    <ProductTile src={render(sku)} className="w-[44%] max-w-[210px]" />
+                    {routerKVMProfile ? <RouterIllustration compact /> : <ProductTile src={render(sku)} className="w-[44%] max-w-[210px]" />}
                   </div>
                 )}
                 {children}

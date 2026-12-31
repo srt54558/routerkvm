@@ -1,3 +1,5 @@
+import {TargetSwitcher} from "@/routerkvm/TargetSettings";
+import {targetURL} from "@/routerkvm/target-selection";
 import { PauseIcon } from "@phosphor-icons/react/Pause";
 import { PlayIcon } from "@phosphor-icons/react/Play";
 import { GalleryDownloadIcon } from "@solar-icons/react/linear/gallery-download";
@@ -371,7 +373,7 @@ export default function Actionbar({
       disabled: !hasFrame,
       onClick: async () => {
         try {
-          const response = await fetch("/flint/screenshot.jpg", { cache: "no-store" });
+          const response = await fetch(targetURL("/flint/screenshot.jpg"), { cache: "no-store" });
           if (!response.ok || response.headers.get("Content-Type") !== "image/jpeg") throw Error();
           const url = URL.createObjectURL(await response.blob());
           const link = document.createElement("a");
@@ -535,6 +537,7 @@ export default function Actionbar({
   return (
     <Container className={cx("@container border-b border-line bg-column", isPhone && "px-2")}>
       <div className="flex h-[53px] items-center gap-x-4">
+        {routerKVMProfile && <TargetSwitcher />}
         {lead && (
           <div className="-mr-1 flex shrink-0 items-center gap-x-3 after:h-4 after:w-px after:bg-line-strong">
             {lead}
