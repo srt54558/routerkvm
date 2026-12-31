@@ -8,8 +8,8 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"net"
 	kvm "github.com/jetkvm/kvm"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -248,6 +248,9 @@ func TestHAOptionalCameraAndSnapshotDiscoveryLoopback(t *testing.T) {
 	stop()
 	if a.h.status().Viewers != 0 {
 		t.Fatal("capture not released")
+	}
+}
+
 func TestScopedIntegrationActionsNeverDispatchAgentPower(t *testing.T) {
 	a := fixture(t)
 	a.integration.path = filepath.Join(t.TempDir(), "mqtt.json")
