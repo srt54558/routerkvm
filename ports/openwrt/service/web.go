@@ -13,6 +13,7 @@ import (
 	kvm "github.com/jetkvm/kvm"
 	"github.com/jetkvm/kvm/ports/openwrt/targets"
 	"io"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -27,6 +28,9 @@ import (
 type app struct {
 	targets        *targets.Store
 	targetRuntime  registryRuntime
+	review         hidReviewState
+	hidScene       func(slot, monitor string) (hidScene, bool)
+	hidDial        func() (net.Conn, error)
 	hidBinding     func(string) (hidbridge.Binding, bool)
 	replay         replayBuffer
 	power          powerService
@@ -191,7 +195,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.targetHTTP(w, r) {
 		return
 	}
-	if a.hidHTTP(w, r) || a.captureHTTP(w, r) || a.readAutomation(w, r) {
+	if a.hidReviewHTTP(w,r) || a.hidHTTP(w, r) || a.captureHTTP(w, r) || a.readAutomation(w, r) {
 		return
 	}
 	switch p {

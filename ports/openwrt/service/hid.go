@@ -50,12 +50,21 @@ func (a *app) hidHTTP(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	slot := r.URL.Query().Get("slot")
+	monitor := r.URL.Query().Get("monitor")
+	if monitor == "" {
+		monitor = "primary"
+	}
 	if slot == "" || len(slot) > 80 || a.hidBinding == nil {
 		http.Error(w, "No paired input", 409)
 		return true
 	}
+	if a.hidScene == nil {
+		http.Error(w, "No matched live target scene", 409)
+		return true
+	}
+	scene, sceneOK := a.hidScene(slot, monitor)
 	binding, ok := a.hidBinding(slot)
-	if !ok || !binding.Valid() {
+	if !ok || !binding.Valid() || !sceneOK || scene.Binding != binding || scene.Width < 1 || scene.Height < 1 {
 		http.Error(w, "No paired input", 409)
 		return true
 	}
@@ -84,7 +93,8 @@ func (a *app) hidHTTP(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		now, ok := a.hidBinding(slot)
-		if !ok || now != binding || !a.authorized(r) {
+		sceneNow, still := a.hidScene(slot, monitor)
+		if !ok || now != binding || !still || sceneNow != scene || !a.authorized(r) {
 			return true
 		}
 		// 09 is the upstream held-key keepalive. Translate it to worker heartbeat.
