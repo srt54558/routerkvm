@@ -13,6 +13,15 @@ import (
 	"time"
 )
 
+// Only fixed status codes cross the broker boundary (never device paths/errors).
+var pcmErrors = [...]string{
+	"", "No supported HDMI audio interface on this capture card", "HDMI audio is in use",
+	"Selected audio source disconnected", "Cannot open the capture card", "Audio helper unavailable",
+	"USB audio interface claim failed", "USB audio alternate setting failed", "USB sample-rate negotiation failed",
+	"USB audio transfer submission failed", "USB audio transfer failed",
+	"HDMI audio packets arrived with errors", "Capture card returned empty HDMI audio packets",
+}
+
 const audioSock = "/var/run/routerkvm/audio.sock"
 
 // Match the UAC1 AudioStreaming interface + PCM Type-I descriptor + endpoint
@@ -99,10 +108,29 @@ func (a *app) audioWS(w http.ResponseWriter, r *http.Request) {
 	closed := ws.CloseRead(ctx)
 	stop := context.AfterFunc(closed, func() { d.Close() })
 	defer stop()
+	var ready [1]byte
+	d.SetReadDeadline(time.Now().Add(6 * time.Second))
+	if _, err := io.ReadFull(d, ready[:]); err != nil {
+		reason := "Audio helper stopped before producing sound"
+		if n, ok := err.(net.Error); ok && n.Timeout() {
+			reason = "No PCM received; check the source HDMI sound output"
+		}
+		_ = ws.Close(websocket.StatusTryAgainLater, reason)
+		return
+	}
+	if code := int(ready[0]); code != 0 {
+		reason := "Unsupported audio broker response"
+		if code < len(pcmErrors) {
+			reason = pcmErrors[code]
+		}
+		_ = ws.Close(websocket.StatusTryAgainLater, reason)
+		return
+	}
 	var pcm [3840]byte // 20ms at 48000*2*2
 	for {
 		d.SetReadDeadline(time.Now().Add(time.Second * 2))
 		if _, e = io.ReadFull(d, pcm[:]); e != nil {
+			_ = ws.Close(websocket.StatusTryAgainLater, "HDMI audio stream interrupted")
 			return
 		}
 		if !a.authorized(r) {

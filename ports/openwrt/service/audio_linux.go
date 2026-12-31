@@ -62,21 +62,26 @@ func startAudioBroker() error {
 }
 func captureAudio(c *net.UnixConn) {
 	defer c.Close()
+	fail := func(code byte) { _, _ = c.Write([]byte{code}) }
 	if driver.ID() != "1de1:f105" {
+		fail(1)
 		return
 	}
 	c.SetReadDeadline(time.Now().Add(time.Second))
 	raw, e := bufio.NewReaderSize(c, 768).ReadSlice('\n')
 	if e != nil || len(raw) > 768 {
+		fail(3)
 		return
 	}
 	var binding targets.Binding
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&binding) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		fail(3)
 		return
 	}
 	if binding.VIDPID != "" && binding.VIDPID != "1de1:f105" {
+		fail(1)
 		return
 	}
 	resolve := func() (captureDevice, error) {
@@ -88,33 +93,40 @@ func captureAudio(c *net.UnixConn) {
 	c.SetReadDeadline(time.Time{})
 	d, e := resolve()
 	if e != nil {
+		fail(3)
 		return
 	}
 	key := "pcm48:" + d.sysfs
 	if !claimUSB(key) {
+		fail(2)
 		return
 	}
 	defer freeUSB(key)
 	f, e := os.Open(filepath.Join(d.sysfs, "descriptors"))
 	if e != nil {
+		fail(3)
 		return
 	}
 	desc, e := io.ReadAll(io.LimitReader(f, 65536))
 	f.Close()
 	if e != nil || !ugreenPCM48(desc, d.config) {
+		fail(1)
 		return
 	}
 	fd, e := os.OpenFile(d.path, os.O_RDWR|syscall.O_NOFOLLOW, 0)
 	if e != nil {
+		fail(4)
 		return
 	}
 	defer fd.Close()
 	again, e := resolve()
 	if e != nil || again.sysfs != d.sysfs || again.path != d.path {
+		fail(3)
 		return
 	}
 	st, e := fd.Stat()
 	if e != nil || st.Mode()&os.ModeCharDevice == 0 {
+		fail(4)
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -122,6 +134,7 @@ func captureAudio(c *net.UnixConn) {
 	go func() { var b [1]byte; c.Read(b[:]); cancel() }()
 	out, e := c.File()
 	if e != nil {
+		fail(5)
 		return
 	}
 	defer out.Close()
@@ -129,5 +142,9 @@ func captureAudio(c *net.UnixConn) {
 	cmd.ExtraFiles = []*os.File{fd}
 	cmd.Stdout = out
 	cmd.SysProcAttr = childCred(usbID)
-	_ = cmd.Run()
+	if err := cmd.Start(); err != nil {
+		fail(5)
+		return
+	}
+	_ = cmd.Wait() // helper itself emits readiness/failure before its first sample
 }

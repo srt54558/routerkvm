@@ -20,6 +20,14 @@ import (
 )
 
 func TestFixturePCMTransportAndRevocation(t *testing.T) {
+	t.Run("original-pcm", func(t *testing.T) { testPCM(t, 0, false) })
+	t.Run("valid-digital-silence", func(t *testing.T) { testPCM(t, 0, true) })
+	t.Run("device-busy", func(t *testing.T) { testPCM(t, 2, false) })
+	t.Run("iso-empty", func(t *testing.T) { testPCM(t, 12, false) })
+	t.Run("iso-error", func(t *testing.T) { testPCM(t, 11, false) })
+}
+
+func testPCM(t *testing.T, reason byte, silence bool) {
 	a := fixture(t)
 	sdir, e := os.MkdirTemp("/tmp", "rka-")
 	if e != nil {
@@ -34,6 +42,9 @@ func TestFixturePCMTransportAndRevocation(t *testing.T) {
 	defer l.Close()
 	pcm := make([]byte, 3840)
 	for i := range pcm {
+		if silence {
+			break
+		}
 		pcm[i] = byte(i * 31)
 	}
 	done := make(chan struct{})
@@ -45,6 +56,10 @@ func TestFixturePCMTransportAndRevocation(t *testing.T) {
 		}
 		defer c.Close()
 		if _, err := bufio.NewReader(c).ReadString('\n'); err != nil {
+			return
+		}
+		c.Write([]byte{reason})
+		if reason != 0 {
 			return
 		}
 		for {
@@ -102,6 +117,12 @@ func TestFixturePCMTransportAndRevocation(t *testing.T) {
 	}
 	defer ws.CloseNow()
 	typ, b, e := ws.Read(ctx)
+	if reason != 0 {
+		if websocket.CloseStatus(e) != websocket.StatusTryAgainLater || !strings.Contains(e.Error(), pcmErrors[reason]) {
+			t.Fatalf("incorrect audio failure: %v", e)
+		}
+		return
+	}
 	if e != nil || typ != websocket.MessageBinary || !bytes.Equal(b, pcm) {
 		t.Fatal("PCM not byte-identical", e)
 	}
@@ -114,5 +135,15 @@ func TestFixturePCMTransportAndRevocation(t *testing.T) {
 	case <-done:
 	case <-time.After(4 * time.Second):
 		t.Fatal("audio capture didn't release after logout")
+	}
+}
+
+// Verify the device handshake explicitly: digital silence is valid audio, whereas
+// an empty/error transfer is not. Never expose a raw errno or local device path.
+func TestAudioReadinessReasons(t *testing.T) {
+	for _, code := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12} {
+		if code >= len(pcmErrors) || pcmErrors[code] == "" || strings.Contains(pcmErrors[code], "/dev/") {
+			t.Errorf("missing or unsafe PCM failure reason %d", code)
+		}
 	}
 }

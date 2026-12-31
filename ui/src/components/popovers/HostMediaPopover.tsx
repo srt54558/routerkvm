@@ -3,6 +3,9 @@ import { SpeakerHighIcon } from "@phosphor-icons/react/SpeakerHigh";
 import { SpeakerXIcon } from "@phosphor-icons/react/SpeakerX";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { routerKVMProfile } from "@/routerkvm/transport";
+import { saveAudioPreference, useAudioPrefs, usePlaybackStatus } from "@/routerkvm/AudioPreferences";
+import Switch from "@components/Switch";
 import { cx } from "@/cva.config";
 import notifications from "@/notifications";
 import { AudioLevel } from "@components/AudioLevel";
@@ -567,7 +570,31 @@ function useSecureSwitch() {
   return { securing, onSecure };
 }
 
+// A capture adapter supplies HDMI playback, not target USB microphone or camera devices.
+function HdmiPlaybackPopover() {
+  const enabled = useAudioPrefs(s => s.enabled);
+  const {label, error} = usePlaybackStatus();
+  return (
+    <Panel>
+      <div data-stagger className="space-y-4 p-4" data-testid="host-media-popover">
+        <SettingsPageHeader title={m.host_media_title()} description="Listen to sound from the selected HDMI input." />
+        <div className="divide-y divide-line rounded-xl bg-surface">
+          <Row testId="host-media-speaker" title="HDMI audio"
+            tone={error ? "error" : enabled && label === "Playing" ? "live" : "off"}
+            status={enabled ? label : "Muted"}
+            action={<Switch aria-label="HDMI audio" checked={enabled}
+              onChange={e => saveAudioPreference({enabled: e.target.checked})} />} />
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
 export default function HostMediaPopover() {
+  return routerKVMProfile ? <HdmiPlaybackPopover /> : <ApplianceHostMediaPopover />;
+}
+
+function ApplianceHostMediaPopover() {
   const { send } = useJsonRpc();
   const { camera: cameraState, microphone: microphoneState, poll } = useDevicePoll();
   const { speaker, reload } = useSpeaker();

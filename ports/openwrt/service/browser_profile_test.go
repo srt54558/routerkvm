@@ -118,6 +118,7 @@ func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
 				}
 				go func(c net.Conn) {
 					defer c.Close()
+					c.Write([]byte{0})
 					var p [3840]byte // 20ms deterministic stereo sample.
 					for i := 0; i < len(p); i += 4 {
 						binary.LittleEndian.PutUint16(p[i:], uint16(i&1023))

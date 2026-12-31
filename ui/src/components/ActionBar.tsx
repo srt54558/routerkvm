@@ -32,6 +32,7 @@ import Container from "@components/Container";
 import { Menu, type MenuTriggerProps } from "@components/Menu";
 import { Popover, type PopoverTriggerProps } from "@components/Popover";
 import ExtensionPopover from "@components/popovers/ExtensionPopover";
+import { useAudioPrefs } from "@/routerkvm/AudioPreferences";
 import HostMediaPopover from "@components/popovers/HostMediaPopover";
 import MountPopover from "@components/popovers/MountPopover";
 import PasteModal from "@components/popovers/PasteModal";
@@ -315,7 +316,9 @@ export default function Actionbar({
   const osServices = useCapability("os_services");
   const guestTerminal = useVideoStore(state => state.guestTerminal) && osServices;
   const hostMediaSharing = useHostMediaStore(s => !!s.camera || !!s.microphone);
-  const speakerSound = useHostMediaStore(s => s.speakerSound);
+  const applianceSound = useHostMediaStore(s => s.speakerSound);
+  const hdmiSound = useAudioPrefs(s => s.enabled && s.gain > 0);
+  const speakerSound = routerKVMProfile ? hdmiSound : applianceSound;
 
   const strip = useRef<HTMLDivElement>(null);
   const ruler = useRef<HTMLDivElement>(null);
@@ -462,6 +465,7 @@ export default function Actionbar({
     switch (action.id) {
       case "input-control":
       case "input-tools":
+      case "host-media":
       case "screenshot":
         return true;
       case "keyboard":
