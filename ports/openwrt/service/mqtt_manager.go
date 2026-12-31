@@ -27,6 +27,8 @@ type mqttMessage struct {
 type mqttManagerOptions struct {
 	Address         string
 	TLSConfig       *tls.Config
+	CAPath          string // fixture-only override; empty uses mqttCAPath
+	CAOwnerUID      uint32 // fixture-only override; zero requires root ownership
 	Interval        time.Duration
 	BackoffMin      time.Duration
 	BackoffMax      time.Duration
@@ -169,7 +171,15 @@ func newMQTTManager(a *app, cfg mqttConfig, id mqttIdentity, opts mqttManagerOpt
 		if opts.TLSConfig != nil {
 			tlsCfg = opts.TLSConfig.Clone()
 		} else {
-			tlsCfg = defaultMQTTTLSConfig(cfg.Broker)
+			caPath := opts.CAPath
+			if caPath == "" {
+				caPath = mqttCAPath
+			}
+			var err error
+			tlsCfg, err = mqttTLSConfigWithOptionalCA(cfg.Broker, caPath, opts.CAOwnerUID)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if tlsCfg.MinVersion < tls.VersionTLS12 {
 			tlsCfg.MinVersion = tls.VersionTLS12
@@ -181,7 +191,7 @@ func newMQTTManager(a *app, cfg mqttConfig, id mqttIdentity, opts mqttManagerOpt
 			tlsCfg.ServerName = cfg.Broker
 		}
 		if tlsCfg.RootCAs == nil {
-			tlsCfg.RootCAs = rootcerts.ServerCertPool()
+			tlsCfg.RootCAs = mqttRootCertPool(nil)
 		}
 	} else if opts.TLSConfig != nil {
 		return nil, errors.New("mqtt TLS config supplied for plaintext connection")

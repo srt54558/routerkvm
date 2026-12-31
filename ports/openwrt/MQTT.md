@@ -4,7 +4,7 @@
 
 MQTT is off by default. To enable it, create /opt/routerkvm/config/mqtt.json as root, set ownership to 0:64183 and mode 0640, then restart only /etc/init.d/routerkvm. Remove the file and restart the app to disable. The service publishes capture statistics and optional Home Assistant sensor discovery. It never subscribes to commands or publishes frames.
 
-Use a literal broker IPv4 address in the management subnet. Authentication requires TLS and a trusted certificate valid for the broker IP. Use a unique base topic for each installation. Unknown keys are rejected.
+Use a literal broker IPv4 address in the management subnet. Authentication requires TLS and a trusted certificate valid for the broker IP. A broker certificate signed by a private CA can be trusted with the optional CA bundle described below. Use a unique base topic for each installation. Unknown keys are rejected.
 
 ```json
 {
@@ -32,3 +32,11 @@ Use a literal broker IPv4 address in the management subnet. Authentication requi
 | `ha_discovery` | bool | `true` | Enables retained Home Assistant discovery configs. |
 | `ha_discovery_prefix` | string | `homeassistant` | Same topic validation as `base_topic`, max 64 chars. |
 | `interval_seconds` | int | `10` | `5..300`. |
+
+## Private MQTT CA (optional)
+
+To trust a broker certificate issued by a private CA, place its PEM-encoded CA certificate (or CA bundle) at `/opt/routerkvm/config/mqtt-ca.pem` as root, for example `chown 0:64183` and `chmod 0640`. The file must be a regular, root-owned, non-executable file that is not group- or world-writable; symlinks and files over 64 KiB are rejected. A missing file keeps the default public-root-only trust.
+
+When present and valid, the private CA is added to the built-in public roots for MQTT TLS only, for both the live worker and the **Test connection** action. The system trust store and other integrations are not changed. Certificate verification remains mandatory and is still performed for the configured literal broker IPv4 address (IP SAN); hostname/IP mismatches are rejected.
+
+A present but unreadable, invalid, malformed, non-CA, wrong-owner or unsafe file fails closed: the connection test fails and the live MQTT worker does not connect. It never silently falls back to public roots. Changes to the CA file are picked up when the MQTT worker starts or a connection test runs; restart the app after replacing the file.
