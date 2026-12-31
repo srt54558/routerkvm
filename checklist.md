@@ -72,3 +72,11 @@ Updated 2026-12-31. Baseline: Kristijan/T3's clean main 9257d31291b7d4f62e62f1d2
 - Prior actual 1080p23:41 native JetKVM 14.95fps/31.44Mb/s/~0.7% four-core CPU was older ea8da15, not performance of new build.
 - CH9329 ordered; no actual hardware receipt confirmed yet. GL.iNet support pending; no kernel changes.
 - Status codes: TODO / IN PROGRESS / IMPLEMENTED OFFLINE / QUALIFIED FIXTURE / LIVE VERIFIED / BLOCKED (reason + next evidence) / EXCLUDED (rationale). Every item starts TODO unless qualified by exact new baseline evidence; checkbox only after acceptance gate, never mere source presence.
+
+
+### 2026-12-31 20:15 CET — expansion evidence, no live deployment
+- R01/R07: upstream/T3 crosswalk at ports/openwrt/BASELINE-PARITY.md (cdc8b2a); 20/161 upstream browser RPC names declared, four original view-token RPCs and one screenshot MCP tool. 36 UI paths differ from upstream at 9257d31. Not a parity percentage.
+- R02/R03: stock installed routerkvm 0.5.13-r3; ELF cbd2378dabc12f440e66781fe7d75f0f9d4d775a7c38c0d3569e258cbac9ebad; kernel 6.12.94, read-only identification. Current main r4 has a separate signed APK; r5 integration staging refuses signing-key mismatch without overwriting existing outputs. No router changes.
+- R05: T3 baseline VNC tests, tagged Go race tests for root/hardware/service and Linux ARM64 vet passed. No paused worktrees reused.
+- V01/V02/V06: first video handoff 987fcf5 integrated. Binary WSS+render credit, worker/canvas JPEG decode, MJPEG compatibility and separately muted PCM path. USB descriptors advertise UAC1 48 kHz stereo S16LE, not proof of actual sound or sync. T3 browser OCR still tested. No physical audio test or new deployed video path yet.
+- H01-H10, A01-A05, I01-I07, M01-M06/A06: separate offline feature worktrees in progress. Input, device power, PXE, network identity, MFA and token grants not applied on router. No live CH9329 or multi-card qualification; physical module not confirmed arrived.
