@@ -427,9 +427,26 @@ func (a OpenWrtReadAPI) methods(t *APIToken, slot string) []string {
 			target = "*"
 		}
 		if o.Run != nil && t.permits(o.Scope, target) && (o.Available == nil || o.Available(slot)) {
-			names = append(names, n)
+			if !slices.Contains(names, n) {
+				names = append(names, n)
+			}
 		}
 	}
 	sort.Strings(names)
 	return names
+}
+
+// Derive the arguments from the same schema MCP advertises for each tool.
+// Never advertise parameters or devices the registered adapter cannot handle.
+func (a OpenWrtReadAPI) methodSignature(name string) (required, optional []string) {
+	schema := a.Actions[name].Schema
+	required, _ = schema["required"].([]string)
+	props, _ := schema["properties"].(map[string]any)
+	for k := range props {
+		if !slices.Contains(required, k) {
+			optional = append(optional, k)
+		}
+	}
+	sort.Strings(optional)
+	return
 }

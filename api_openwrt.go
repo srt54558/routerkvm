@@ -13,7 +13,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -306,7 +305,7 @@ func (a OpenWrtReadAPI) call(ctx context.Context, t *APIToken, slot string, para
 			if len(req.Arguments) > 0 {
 				return nil, &apiError{Code: -32602, Message: "Unexpected arguments"}
 			}
-			return mcpText(strings.Join(a.methods(t, slot), "\n")), nil
+			return mcpMethodList(a.methods(t, slot), a.methodSignature), nil
 		}
 		var v struct {
 			Method string         `json:"method"`
@@ -316,14 +315,17 @@ func (a OpenWrtReadAPI) call(ctx context.Context, t *APIToken, slot string, para
 			return nil, &apiError{Code: -32602, Message: "Invalid method arguments"}
 		}
 		out, e := a.dispatch(ctx, t, slot, v.Method, v.Params)
+		// Port adapters may carry local details; keep their public error boundary.
 		if e != nil {
-			return &mcpResult{IsError: true, Content: mcpText(e.Message).Content}, nil
+			public := *e
+			public.Data = ""
+			e = &public
 		}
-		b, err := json.Marshal(out)
+		result, err := mcpMethodResult(out, e)
 		if err != nil {
-			return nil, &apiError{Code: -32603, Message: "Result unavailable"}
+			return &mcpResult{IsError: true, Content: mcpText(err.Error()).Content}, nil
 		}
-		return mcpText(string(b)), nil
+		return result, nil
 	}
 	if req.Name != "screenshot" {
 		for name, op := range a.Actions {

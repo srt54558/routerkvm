@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -675,35 +674,16 @@ func mcpListMethods(token *APIToken, args mcpArgs) (*mcpResult, error) {
 			names = append(names, name)
 		}
 	}
-	sort.Strings(names)
-	var out strings.Builder
-	for _, name := range names {
-		handler := rpcHandlers[name]
-		out.WriteString(name)
-		out.WriteString("(")
-		out.WriteString(strings.Join(handler.Params, ", "))
-		for _, param := range handler.OptionalParams {
-			out.WriteString(", " + param + "?")
-		}
-		out.WriteString(")\n")
-	}
-	return mcpText(out.String()), nil
+	return mcpMethodList(names, func(name string) ([]string, []string) {
+		h := rpcHandlers[name]
+		return h.Params, h.OptionalParams
+	}), nil
 }
 
 func mcpCallMethod(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	params, _ := args["params"].(map[string]any)
 	result, apiErr := callAPIMethod(token, args.text("method", ""), params)
-	if apiErr != nil {
-		if apiErr.Data != "" {
-			return nil, fmt.Errorf("%s: %s", apiErr.Message, apiErr.Data)
-		}
-		return nil, apiErr
-	}
-	encoded, err := json.Marshal(result)
-	if err != nil {
-		return nil, err
-	}
-	return mcpText(string(encoded)), nil
+	return mcpMethodResult(result, apiErr)
 }
 
 func mcpNumber(description string) map[string]any {

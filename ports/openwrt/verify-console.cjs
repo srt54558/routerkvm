@@ -50,8 +50,8 @@ const pwd=offline?"local-fixture-password":fs.readFileSync(process.env.ROUTERKVM
    await p.getByText("Check for updates",{exact:true}).click();
    const install=p.getByText("Install update",{exact:true});
    await install.waitFor();
-   p.once("dialog",dialog=>dialog.dismiss());
    await install.click();
+   await p.getByRole("dialog").getByRole("button",{name:"Cancel"}).click();
  }
  if(await p.getByText(/Factory reset|Reboot device|Automatic updates|Virtual keyboard|Keyboard and mouse/i).count())throw Error("Unavailable controls still visible");
  if(!mobile){

@@ -1266,34 +1266,11 @@ func setKeyboardMacros(params KeyboardMacrosParams) (any, error) {
 			SortOrder: sortOrder,
 		}
 
-		var stored []KeyboardMacroStep
-		for _, old := range config.KeyboardMacros {
-			if old.ID == id {
-				stored = old.Steps
-			}
-		}
-		if err := macro.Validate(stored); err != nil {
-			return nil, fmt.Errorf("invalid macro at index %d: %w", i, err)
-		}
-
 		newMacros = append(newMacros, macro)
 	}
 
-	// IDs that disappear in this edit lose their Home Assistant buttons.
-	kept := make(map[string]bool, len(newMacros))
-	for _, macro := range newMacros {
-		kept[macro.ID] = true
-	}
-	var removed []string
-	for _, macro := range config.KeyboardMacros {
-		if !kept[macro.ID] {
-			removed = append(removed, macro.ID)
-		}
-	}
-
-	config.KeyboardMacros = newMacros
-
-	if err := SaveConfig(); err != nil {
+	removed, err := commitKeyboardMacros(newMacros, true)
+	if err != nil {
 		return nil, err
 	}
 

@@ -37,9 +37,6 @@ func saveOpenWrtMacros(params map[string]any) error {
 			return errors.New("invalid or duplicate macro ID/name")
 		}
 		ids[m.ID] = true
-		if e = m.Validate(nil); e != nil {
-			return e
-		}
 		steps := make([]keyboard.MacroStep, 0, len(m.Steps))
 		for _, s := range m.Steps {
 			if len(s.Modifiers) > 8 || len(s.Keys) > 6 {
@@ -51,11 +48,6 @@ func saveOpenWrtMacros(params map[string]any) error {
 			return errors.New("unrecognized keyboard chord")
 		}
 	}
-	old := config.KeyboardMacros
-	config.KeyboardMacros = q.Params.Macros
-	if e = SaveConfig(); e != nil {
-		config.KeyboardMacros = old
-		return errors.New("could not save app macro configuration")
-	}
-	return nil
+	_, e = commitKeyboardMacros(q.Params.Macros, false)
+	return e
 }

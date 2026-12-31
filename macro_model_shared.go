@@ -74,3 +74,36 @@ func getKeyboardMacros() (any, error) {
 
 	return macros, nil
 }
+
+// The appliance and router accept different hardware reports, but both must
+// normalize the upstream model, atomically persist it, and report removals.
+func commitKeyboardMacros(next []KeyboardMacro, retainLegacySteps bool) ([]string, error) {
+	before := config.KeyboardMacros
+	prior := make(map[string][]KeyboardMacroStep, len(before))
+	for _, m := range before {
+		prior[m.ID] = m.Steps
+	}
+	kept := make(map[string]bool, len(next))
+	for i := range next {
+		var stored []KeyboardMacroStep
+		if retainLegacySteps {
+			stored = prior[next[i].ID]
+		}
+		if err := next[i].Validate(stored); err != nil {
+			return nil, fmt.Errorf("invalid macro at index %d: %w", i, err)
+		}
+		kept[next[i].ID] = true
+	}
+	var removed []string
+	for _, m := range before {
+		if !kept[m.ID] {
+			removed = append(removed, m.ID)
+		}
+	}
+	config.KeyboardMacros = next
+	if err := SaveConfig(); err != nil {
+		config.KeyboardMacros = before
+		return nil, err
+	}
+	return removed, nil
+}
