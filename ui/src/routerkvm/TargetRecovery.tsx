@@ -37,7 +37,7 @@ async function ensure(reply: Response) {
   return reply;
 }
 
-export function TargetRecovery({ slot, name }: { slot: string; name: string }) {
+export function TargetRecovery({ slot, name, wakeMac }: { slot: string; name: string; wakeMac?: string }) {
   const [config, set] = useState<Config>(blank),
     [busy, wait] = useState(false),
     [error, note] = useState(""),
@@ -80,6 +80,7 @@ export function TargetRecovery({ slot, name }: { slot: string; name: string }) {
     setChain("");
     note("");
     seen("unknown");
+    if (!wakeMac) return;
     const check = () =>
       read("presence")
         .then(d => {
@@ -113,7 +114,7 @@ export function TargetRecovery({ slot, name }: { slot: string; name: string }) {
       c.abort();
       clearInterval(t);
     };
-  }, [slot]);
+  }, [slot, wakeMac]);
   async function perform(f: () => Promise<void>) {
     wait(true);
     note("");
@@ -154,14 +155,14 @@ export function TargetRecovery({ slot, name }: { slot: string; name: string }) {
         <SettingsItem
           title="Network presence"
           description={
-            presence === "online"
+            !wakeMac ? "Set a Wake-on-LAN MAC in Profile to check presence and enable wake." : presence === "online"
               ? "Recent evidence from the router."
               : "No recent evidence is not proof the computer is off."
           }
           badge={presence}
-          status={presence === "online" ? "ok" : "attention"}
+          status={!wakeMac ? undefined : presence === "online" ? "ok" : "attention"}
           action={
-            presence !== "online" && (
+            !!wakeMac && presence !== "online" && (
               <Button
                 size="SM"
                 theme="light"

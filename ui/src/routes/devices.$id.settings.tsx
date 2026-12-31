@@ -1,3 +1,4 @@
+import { MonitorIcon as TargetIcon } from "@phosphor-icons/react/Monitor";
 import { routerKVMProfile } from "@/routerkvm/transport";
 import { routerKVMAllowsSettings } from "@/routerkvm/capabilities";
 import { ArrowLeftIcon } from "@phosphor-icons/react/ArrowLeft";
@@ -120,7 +121,7 @@ export default function SettingsRoute() {
       },
     ],
     [
-      ...(routerKVMProfile ? [{ to: "targets", label: "Targets & monitors", icon: HardwareIcon }] : []),
+      ...(routerKVMProfile ? [{ to: "targets", label: "Targets & monitors", icon: TargetIcon }] : []),
       {
         to: "video",
         label: m.settings_video(),

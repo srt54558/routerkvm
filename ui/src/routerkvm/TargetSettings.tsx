@@ -12,47 +12,22 @@ import { SettingsPanels } from "@components/SettingsPanels";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
 
+import {
+  type Target,
+  type Candidate,
+  type Binding,
+  type Registry,
+  key,
+  description,
+  read,
+  available,
+  viewUrl,
+  endpoint,
+} from "./target-model";
 import { currentTarget } from "./target-selection";
+import { Fleet, AddressPlan } from "./TargetPreviews";
 import { TargetRecovery } from "./TargetRecovery";
 import { useRouterKVMTransport } from "./transport";
-
-type Binding = {
-  controller?: string;
-  path: string;
-  interface: string;
-  vidpid: string;
-  serial?: string;
-};
-type Candidate = Binding & { kind: string };
-type Monitor = { id: string; name: string; capture: Binding };
-type Target = {
-  id: string;
-  name: string;
-  wakeMac?: string;
-  hid?: Binding;
-  monitors: Monitor[];
-  temporary?: boolean;
-  replaces?: string;
-  singleScreenPointer?: boolean;
-};
-type Registry = { version: number; revision: number; profiles: Target[] };
-type Address = { slot: string; hostname: string; mac: string };
-const endpoint = "/routerkvm/targets";
-const key = (b?: Binding) =>
-  b ? JSON.stringify([b.controller, b.path, b.interface, b.vidpid, b.serial]) : "";
-const description = (b: Binding) =>
-  `Port ${b.path} · ${b.vidpid}${b.serial ? " · " + b.serial : ""}`;
-const viewUrl = (slot: string, monitor: string) => "/?" + new URLSearchParams({ slot, monitor });
-const available = (r: Registry) =>
-  r.profiles.filter(p => !r.profiles.some(other => other.replaces === p.id));
-
-async function read<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const reply = await fetch(url, { signal, cache: "no-store" });
-  if (!reply.ok)
-    throw new Error("Could not load target settings. Check your connection and try again.");
-  return reply.json();
-}
-
 function Pair({
   kind,
   value,
@@ -94,139 +69,6 @@ function Pair({
         );
       }}
     />
-  );
-}
-
-function Fleet({ registry }: { registry: Registry }) {
-  const [enabled, setEnabled] = useState(false),
-    [images, setImages] = useState<Record<string, string>>({});
-  useEffect(() => {
-    if (!enabled) return;
-    let disposed = false,
-      previous: string[] = [],
-      timer = 0;
-    const controller = new AbortController();
-    async function fetchPreviews() {
-      if (!document.hidden) {
-        const monitors = available(registry)
-          .flatMap(p => p.monitors.map(m => ({ slot: p.id, monitor: m.id })))
-          .slice(0, 4);
-        const fresh: string[] = [];
-        const values = await Promise.all(
-          monitors.map(async entry => {
-            const id = entry.slot + "/" + entry.monitor;
-            try {
-              const r = await fetch("/flint/screenshot.jpg?" + new URLSearchParams(entry), {
-                signal: controller.signal,
-                cache: "no-store",
-              });
-              if (!r.ok || disposed) return [id, ""];
-              const u = URL.createObjectURL(await r.blob());
-              fresh.push(u);
-              return [id, u];
-            } catch {
-              return [id, ""];
-            }
-          }),
-        );
-        if (disposed) {
-          fresh.forEach(URL.revokeObjectURL);
-          return;
-        }
-        setImages(Object.fromEntries(values));
-        previous.forEach(URL.revokeObjectURL);
-        previous = fresh;
-      }
-      if (!disposed) timer = window.setTimeout(fetchPreviews, 1000);
-    }
-    void fetchPreviews();
-    return () => {
-      disposed = true;
-      controller.abort();
-      clearTimeout(timer);
-      previous.forEach(URL.revokeObjectURL);
-      setImages({});
-    };
-  }, [enabled, registry]);
-  return (
-    <SettingsSection
-      title="Monitor previews"
-      footer="Up to four monitors. Selecting a preview opens that monitor's console."
-    >
-      <SettingsItem
-        title="Live previews"
-        description="Refresh once per second while this page is visible."
-      >
-        <Switch checked={enabled} onChange={e => setEnabled(e.target.checked)} />
-      </SettingsItem>
-      {enabled && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {available(registry)
-            .flatMap(p => p.monitors.map(m => ({ p, m })))
-            .slice(0, 4)
-            .map(({ p, m }) => {
-              const u = images[p.id + "/" + m.id];
-              return (
-                <a
-                  key={p.id + "/" + m.id}
-                  href={viewUrl(p.id, m.id)}
-                  className="overflow-hidden rounded-lg bg-control text-ink ring-1 ring-line focus-visible:ring-accent"
-                >
-                  {u ? (
-                    <img alt="" className="aspect-video w-full object-contain" src={u} />
-                  ) : (
-                    <span className="grid aspect-video place-items-center text-xs text-ink-subtle">
-                      No fresh frame
-                    </span>
-                  )}
-                  <span className="block p-2 text-sm font-medium">
-                    {p.name} · {m.name}
-                  </span>
-                </a>
-              );
-            })}
-          {!available(registry).some(p => p.monitors.length > 0) && (
-            <p className="text-sm text-ink-subtle">Pair a monitor to see a preview.</p>
-          )}
-        </div>
-      )}
-    </SettingsSection>
-  );
-}
-
-function AddressPlan() {
-  const [plan, setPlan] = useState<Address[] | null>(null),
-    [error, setError] = useState("");
-  const load = async () => {
-    try {
-      setPlan((await read<{ endpoints: Address[] }>("/routerkvm/target-address-plan")).endpoints);
-      setError("");
-    } catch (e) {
-      setError(String(e));
-    }
-  };
-  return (
-    <SettingsSection
-      title="Dedicated LAN addresses"
-      footer="Preview only. RouterKVM does not create an interface or request a DHCP lease."
-    >
-      <SettingsItem
-        title="Proposed addresses"
-        description="Stable local identities for saved targets."
-        action={
-          <Button
-            size="SM"
-            theme="light"
-            text={plan ? "Hide" : "Preview"}
-            onClick={() => (plan ? setPlan(null) : void load())}
-          />
-        }
-      />
-      {error && <InlineError text={error} onRetry={load} />}
-      {plan?.map(e => (
-        <SettingsItem key={e.slot} title={e.hostname} description={e.mac} />
-      ))}
-    </SettingsSection>
   );
 }
 
@@ -559,7 +401,7 @@ export default function TargetSettings() {
                     />
                   </SettingsSection>
                 ) : (
-                  <TargetRecovery key={p.id} slot={p.id} name={p.name} />
+                  <TargetRecovery key={p.id} slot={p.id} name={p.name} wakeMac={p.wakeMac} />
                 ),
               },
               {

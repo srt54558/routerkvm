@@ -52,6 +52,7 @@ export async function sendRouterMqtt(
       if (!response.ok) throw Error("Could not read MQTT settings");
       const data = await response.json();
       const c = data.config;
+      const useTLS = c.broker || c.port ? c.use_tls !== false : true;
       result =
         method === "getMqttStatus"
           ? { connected: data.status?.connected === true }
@@ -60,8 +61,8 @@ export async function sendRouterMqtt(
               broker: c.broker ?? "",
               username: c.username ?? "",
               password: "",
-              port: c.port || (c.use_tls === false ? 1883 : 8883),
-              use_tls: c.use_tls ?? true,
+              port: c.port || (useTLS ? 8883 : 1883),
+              use_tls: useTLS,
               base_topic: c.base_topic ?? "",
               tls_insecure: false,
               enable_ha_discovery: c.ha_discovery ?? true,

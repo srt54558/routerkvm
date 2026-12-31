@@ -29,17 +29,17 @@ const pin=crypto.createHash("sha256").update(leaf.publicKey.export({type:"spki",
    for(const [size,width,height] of [["desktop",1360,900],["mobile",393,852]]) {
      await p.setViewportSize({width,height});await p.waitForTimeout(300);
      if(name==="mqtt")await p.getByPlaceholder("192.168.1.2").scrollIntoViewIfNeeded();
-     if(name==="targets")await p.getByRole("combobox",{name:"Add monitor",exact:true}).scrollIntoViewIfNeeded();
+     if(name==="targets")await p.getByRole("heading",{name:"Targets & monitors",exact:true}).scrollIntoViewIfNeeded();
      await p.screenshot({path:path.join(dir,"after-"+size+"-"+name+".png")});
    }
    await p.setViewportSize({width:1360,height:900});
  };
  const reg=()=>p.evaluate(()=>fetch("/routerkvm/targets").then(r=>r.json()));
  await at("pairing");
+ await screenshot("targets");
  await p.getByRole("button",{name:"Pause for pairing"}).click();
  await p.waitForFunction(()=>fetch("/flint/status").then(r=>r.json()).then(j=>j.viewers===0));
  const add=p.getByRole("combobox",{name:"Add monitor",exact:true});
- await screenshot("targets");
  for(const b of inventory){await add.click();await p.getByRole("option",{name:new RegExp(b.path.replace(/\./g,"\\."))}).click();}
  await p.getByRole("button",{name:"Save profiles"}).click();await p.waitForFunction(()=>fetch("/routerkvm/targets").then(r=>r.json()).then(j=>j.profiles[0].monitors.length===2));assert.equal((await reg()).profiles[0].monitors.length,2);
  await p.getByRole("link",{name:"Profile",exact:true}).click();await p.getByRole("button",{name:"Create temporary replacement",exact:true}).click();
