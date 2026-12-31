@@ -5,7 +5,9 @@ package service
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -70,8 +72,37 @@ func (d *diagState) values() (uint64, uint64, []diagEntry) {
 func automationPath(p string) bool {
 	return p == "/api/rpc" || p == "/api/mcp" || p == "/api/screenshot"
 }
+
+type apiMonitorKey struct{}
+
+func apiMonitor(ctx context.Context) string {
+	if s, ok := ctx.Value(apiMonitorKey{}).(string); ok {
+		return s
+	}
+	return "primary"
+}
+
+// The API dispatcher checks the slot grant; the hub independently resolves
+// its exact monitor binding. Never substitute the admin's current browser slot.
+func (a *app) apiSnapshot(ctx context.Context, slot string) ([]byte, error) {
+	monitor := apiMonitor(ctx)
+	h, e := a.hubFor(slot, monitor)
+	if e != nil {
+		return nil, e
+	}
+	epoch := a.targets.Snapshot().Revision
+	data, e := h.snapshotJPEG(ctx)
+	if e != nil {
+		return nil, e
+	}
+	current, err := a.hubFor(slot, monitor)
+	if err != nil || current != h || a.targets.Snapshot().Revision != epoch {
+		return nil, errors.New("target changed during capture")
+	}
+	return data, nil
+}
 func (a *app) initReadAPI() {
-	s := kvm.OpenWrtReadAPI{Actions: a.automationActions(), Snapshot: a.h.snapshotJPEG, VideoState: func() any { return a.h.videoState() }}
+	s := kvm.OpenWrtReadAPI{Actions: a.automationActions(), SnapshotFor: a.apiSnapshot}
 	a.automation = s.Handler()
 }
 
@@ -91,6 +122,13 @@ func (a *app) readAutomation(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if automationPath(p) {
+		if values := r.Header.Values("X-RouterKVM-Monitor"); len(values) > 0 {
+			if len(values) != 1 || !slug.MatchString(values[0]) {
+				http.Error(w, "Invalid monitor", 400)
+				return true
+			}
+			r = r.WithContext(context.WithValue(r.Context(), apiMonitorKey{}, values[0]))
+		}
 		ww := &recordedStatus{w, 200}
 		a.automation.ServeHTTP(ww, r)
 		a.apiLog.add(strings.TrimPrefix(p, "/api/"), ww.code)
