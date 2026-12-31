@@ -12,7 +12,7 @@ async function main() {
   const cert = new crypto.X509Certificate(fs.readFileSync(process.env.ROUTERKVM_TEST_CERT));
   const pin = crypto.createHash("sha256").update(cert.publicKey.export({ type: "spki", format: "der" })).digest("base64");
   const mobile = process.env.TEST_WEBKIT === "1";
-  const browser = mobile ? await webkit.launch() : await chromium.launch({
+  const browser = mobile ? await webkit.launch({executablePath:process.env.PW_WEBKIT_PATH}) : await chromium.launch({
     executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     args: ["--ignore-certificate-errors-spki-list=" + pin]
   });
