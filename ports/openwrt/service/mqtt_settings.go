@@ -14,14 +14,15 @@ import (
 )
 
 type mqttSettings struct {
-	lastTest time.Time
-	wakeMu   sync.Mutex
-	lastWake time.Time
-	mu       sync.Mutex
-	path     string
-	raw      mqttFileConfig
-	stop     func()
-	opts     mqttManagerOptions // fixture-only override, never loaded from HTTP
+	lastAlert map[string]time.Time
+	lastTest  time.Time
+	wakeMu    sync.Mutex
+	lastWake  time.Time
+	mu        sync.Mutex
+	path      string
+	raw       mqttFileConfig
+	stop      func()
+	opts      mqttManagerOptions // fixture-only override, never loaded from HTTP
 }
 
 func (a *app) initMQTTSettings(legacy, path string) (func(), error) {

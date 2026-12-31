@@ -185,6 +185,10 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.pxeHTTP(w, r)
 		return
 	}
+	if p == "/routerkvm/integrations/alert" {
+		a.haAlert(w, r)
+		return
+	}
 	if p == "/routerkvm/integrations/wake" {
 		a.wakeHTTP(w, r)
 		return

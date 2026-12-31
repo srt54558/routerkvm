@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/netip"
 	"regexp"
@@ -21,6 +22,7 @@ import (
 )
 
 type mqttFeatures struct {
+	Alerts    bool   `json:"alerts,omitempty"`
 	Target    string `json:"target,omitempty"`
 	Monitor   string `json:"monitor,omitempty"`
 	Camera    bool   `json:"camera,omitempty"`
@@ -31,7 +33,9 @@ type mqttFeatures struct {
 
 var slug = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}$")
 
-func (f mqttFeatures) active() bool { return f.Camera || f.Snapshot || f.Wake || f.Selectors }
+func (f mqttFeatures) active() bool {
+	return f.Alerts || f.Camera || f.Snapshot || f.Wake || f.Selectors
+}
 func (f *mqttFeatures) validate(c *mqttFileConfig) error {
 	if !f.active() {
 		return nil
@@ -115,6 +119,9 @@ func (m *mqttManager) startFeatureSet(c mqtt.Client) (func(), error) {
 func (m *mqttManager) featuresDiscovery(h *hub) []mqttMessage {
 	b := m.branch()
 	var out []mqttMessage
+	if m.Alerts {
+		out = append(out, m.entity("event", "monitor_event", "Monitor alert", map[string]any{"state_topic": b + "/event", "event_types": []string{"ocr_match", "stream_stalled"}}))
+	}
 	if m.Camera || m.Snapshot {
 		out = append(out, m.entity("camera", "hdmi", "HDMI preview", map[string]any{"topic": b + "/image"}))
 	}
@@ -168,7 +175,7 @@ func (m *mqttManager) clearOnStop(client mqtt.Client) {
 		if !worker.active() {
 			continue
 		}
-		for _, e := range [][2]string{{"camera", "hdmi"}, {"button", "snapshot"}, {"button", "wake"}, {"sensor", "presence"}, {"sensor", "source_bps"}, {"sensor", "source_fps"}, {"select", "fps"}, {"select", "resolution"}} {
+		for _, e := range [][2]string{{"event", "monitor_event"}, {"camera", "hdmi"}, {"button", "snapshot"}, {"button", "wake"}, {"sensor", "presence"}, {"sensor", "source_bps"}, {"sensor", "source_fps"}, {"select", "fps"}, {"select", "resolution"}} {
 			topics = append(topics, worker.entity(e[0], e[1], "", map[string]any{}))
 		}
 	}
@@ -447,4 +454,64 @@ func (a *app) wakeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j(w, 200, map[string]string{"status": "wake packet submitted"})
+}
+
+// Browser-classified event only; never accepts arbitrary text, OCR output or pixels.
+func (a *app) haAlert(w http.ResponseWriter, r *http.Request) {
+	if !a.authorized(r) {
+		http.Error(w, "Unauthorized", 401)
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "POST required", 405)
+		return
+	}
+	var p struct {
+		Event string `json:"event"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&p) != nil || dec.Decode(new(any)) != io.EOF || (p.Event != "ocr_match" && p.Event != "stream_stalled") {
+		http.Error(w, "unsupported event", 400)
+		return
+	}
+	slot, screen := r.URL.Query().Get("target"), r.URL.Query().Get("monitor")
+	m := activeMQTTManager(a)
+	if m == nil || !m.useTLS || m.username == "" {
+		http.Error(w, "alerts disabled", 409)
+		return
+	}
+	for _, f := range m.featureWorkers() {
+		if f.Alerts && f.Target == slot && f.Monitor == screen {
+			if _, e := f.bound(); e != nil {
+				http.Error(w, "unbound monitor", 409)
+				return
+			}
+			key := slot + "/" + screen
+			a.integration.wakeMu.Lock()
+			if a.integration.lastAlert == nil {
+				a.integration.lastAlert = map[string]time.Time{}
+			}
+			for k, t := range a.integration.lastAlert {
+				if time.Since(t) > time.Minute {
+					delete(a.integration.lastAlert, k)
+				}
+			}
+			if time.Since(a.integration.lastAlert[key]) < time.Minute {
+				a.integration.wakeMu.Unlock()
+				http.Error(w, "alert rate limited", 429)
+				return
+			}
+			a.integration.lastAlert[key] = time.Now()
+			a.integration.wakeMu.Unlock()
+			b, _ := json.Marshal(map[string]string{"event_type": p.Event})
+			if e := m.explicitMessage(r.Context(), f.branch()+"/event", b); e != nil {
+				http.Error(w, "delivery unconfirmed", 502)
+				return
+			}
+			j(w, 200, map[string]string{"status": "event sent"})
+			return
+		}
+	}
+	http.Error(w, "target alerts disabled", 409)
 }
