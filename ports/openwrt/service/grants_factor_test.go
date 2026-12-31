@@ -8,6 +8,7 @@ import (
 	kvm "github.com/jetkvm/kvm"
 	"github.com/pquerna/otp/totp"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -165,5 +166,51 @@ func TestOpenWrtScopedDispatchEnforcesBinding(t *testing.T) {
 	f.manage("setAgentInputPaused", map[string]any{"paused": false})
 	if !run("slot-a") || calls != 2 {
 		t.Fatal("resume")
+	}
+}
+
+func TestTargetScopedDiagnosticsAndPhotoDiscovery(t *testing.T) {
+	f := newAutomationFixture(t)
+	id, secret := f.authToken()
+	if m := f.manage("setApiTokenPolicy", map[string]any{"id": id, "role": "view", "scopes": []string{"view", "diagnostics"}, "slots": []string{"target-b"}, "password": "test-secret"}); m["error"] != nil {
+		t.Fatal(m["error"])
+	}
+	snapshotCalls := 0
+	f.a.automation = kvm.OpenWrtReadAPI{TargetAvailable: func(s string) bool { return s == "target-a" }, SnapshotFor: func(context.Context, string) ([]byte, error) { snapshotCalls++; return nil, nil }}.Handler()
+	run := func(method, path, slot, body string, owner bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://"+testhost+path, strings.NewReader(body))
+		r.RemoteAddr = "10.20.10.10:4100"
+		r.Header.Set("Authorization", "Bearer "+secret)
+		r.Header.Set("Content-Type", "application/json")
+		if slot != "" {
+			r.Header.Set("X-RouterKVM-Target", slot)
+		}
+		if owner {
+			r.AddCookie(f.cookie)
+		}
+		w := httptest.NewRecorder()
+		f.a.ServeHTTP(w, r)
+		return w
+	}
+	for _, p := range []string{"/metrics", "/flint/metrics", "/flint/logs", "/flint/health", "/flint/diagnostics", "/diagnostics"} {
+		if r := run("GET", p, "target-b", "", true); r.Code < 400 {
+			t.Fatalf("owner cookie overrode bearer target on %s", p)
+		}
+	}
+	if r := run("GET", "/metrics", "", "", false); r.Code < 400 {
+		t.Fatal("default target metrics visible to other target token")
+	}
+	for _, slot := range []string{"target-b", "target-a", "default"} {
+		r := run("POST", "/api/mcp", slot, `{"jsonrpc":"2.0","id":9,"method":"tools/list"}`, false)
+		if strings.Contains(r.Body.String(), `"name":"screenshot"`) {
+			t.Fatal("unsupported screenshot advertised", slot)
+		}
+		r = run("GET", "/api/screenshot", slot, "", false)
+		if r.Code < 400 {
+			t.Fatal("unsupported capture accepted")
+		}
+	}
+	if snapshotCalls != 0 {
+		t.Fatal("unauthorized or unbound capture reached adapter")
 	}
 }

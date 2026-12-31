@@ -214,9 +214,22 @@ func (a OpenWrtReadAPI) dispatch(ctx context.Context, t *APIToken, slot, method 
 	}
 	return out, nil
 }
+func (a OpenWrtReadAPI) canSnapshot(slot string) bool {
+	if !slotPattern.MatchString(slot) {
+		return false
+	}
+	if a.TargetAvailable != nil {
+		if !a.TargetAvailable(slot) {
+			return false
+		}
+	} else if slot != "default" {
+		return false
+	}
+	return a.SnapshotFor != nil || (slot == "default" && a.Snapshot != nil)
+}
 func (a OpenWrtReadAPI) tools(t *APIToken, slot string) []gin.H {
 	res := []gin.H{}
-	if t.permits("view", slot) && (a.SnapshotFor != nil || slot == "default" && a.Snapshot != nil) {
+	if t.permits("view", slot) && a.canSnapshot(slot) {
 		res = viewTools()
 	}
 	if t.Role == APIRoleAdmin {

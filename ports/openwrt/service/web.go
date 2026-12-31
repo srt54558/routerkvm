@@ -206,6 +206,10 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p == "/flint/diagnostics" || p == "/flint/metrics" {
+		if r.Header.Get("Authorization") != "" {
+			http.Error(w, "Forbidden", 403)
+			return
+		}
 		if !a.authorized(r) {
 			http.Error(w, "Unauthorized", 401)
 			return

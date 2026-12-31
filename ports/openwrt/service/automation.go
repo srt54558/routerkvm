@@ -139,7 +139,12 @@ func (a *app) readAutomation(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	auth := r.Header.Get("Authorization")
-	if auth != "" && p == "/metrics" {
+	if auth != "" {
+		if p != "/metrics" || (r.Header.Get("X-RouterKVM-Target") != "" && r.Header.Get("X-RouterKVM-Target") != "default") {
+			http.Error(w, "Forbidden", 403)
+			return true
+		}
+
 		if !a.core.MetricsViewAllowed(auth) {
 			http.Error(w, "Unauthorized", 401)
 			return true

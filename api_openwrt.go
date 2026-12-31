@@ -211,6 +211,8 @@ func recheckGrant(t *APIToken) *apiError {
 }
 
 type OpenWrtReadAPI struct {
+	TargetAvailable func(string) bool // verifies a configured and eligible capture binding; mandatory for nondefault screenshots
+
 	Actions     map[string]OpenWrtAction
 	SnapshotFor func(context.Context, string) ([]byte, error)
 	// Returns the next source JPEG, never old cached screen content.
@@ -258,7 +260,7 @@ func (a OpenWrtReadAPI) photo(ctx context.Context, t *APIToken, slot string) ([]
 	if !t.permits("view", slot) {
 		return nil, grantDenied()
 	}
-	if a.SnapshotFor == nil && (a.Snapshot == nil || slot != "default") {
+	if !a.canSnapshot(slot) {
 		return nil, &apiError{Status: 503, Code: -32603, Message: "Capture unavailable"}
 	}
 	select {
