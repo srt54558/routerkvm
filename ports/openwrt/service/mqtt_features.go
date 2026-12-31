@@ -125,6 +125,13 @@ func (m *mqttManager) featuresDiscovery(h *hub) []mqttMessage {
 		out = append(out, m.entity("button", "wake", "Wake target", map[string]any{"command_topic": b + "/cmd/wake", "payload_press": "PRESS"}))
 	}
 	out = append(out, m.entity("sensor", "presence", "Target presence", map[string]any{"state_topic": b + "/presence"}))
+	for _, spec := range []struct{ id, name, unit, class string }{{"source_fps", "Capture frame rate", "fps", ""}, {"source_bps", "Capture bandwidth", "bit/s", "data_rate"}} {
+		extra := map[string]any{"state_topic": b + "/telemetry", "value_template": "{{ value_json." + spec.id + " }}", "unit_of_measurement": spec.unit, "state_class": "measurement"}
+		if spec.class != "" {
+			extra["device_class"] = spec.class
+		}
+		out = append(out, m.entity("sensor", spec.id, spec.name, extra))
+	}
 	if m.Selectors && h != nil {
 		st := h.modeState(true)
 		rs, fs := map[string]bool{}, map[string]bool{}
@@ -161,7 +168,7 @@ func (m *mqttManager) clearOnStop(client mqtt.Client) {
 		if !worker.active() {
 			continue
 		}
-		for _, e := range [][2]string{{"camera", "hdmi"}, {"button", "snapshot"}, {"button", "wake"}, {"sensor", "presence"}, {"select", "fps"}, {"select", "resolution"}} {
+		for _, e := range [][2]string{{"camera", "hdmi"}, {"button", "snapshot"}, {"button", "wake"}, {"sensor", "presence"}, {"sensor", "source_bps"}, {"sensor", "source_fps"}, {"select", "fps"}, {"select", "resolution"}} {
 			topics = append(topics, worker.entity(e[0], e[1], "", map[string]any{}))
 		}
 	}
@@ -244,9 +251,11 @@ func (m *mqttManager) startFeatures(c mqtt.Client) (func(), error) {
 					return
 				}
 				h, e := m.bound()
-				if m.Selectors && e == nil {
+				if e == nil {
 					st := h.modeState(false)
-					if st.Active != nil {
+					telemetry, _ := json.Marshal(map[string]any{"source_fps": st.MeasuredFPS, "source_bps": st.MeasuredBPS})
+					_ = m.publishMessage(c, m.branch()+"/telemetry", telemetry, false)
+					if m.Selectors && st.Active != nil {
 						_ = m.publishMessage(c, m.branch()+"/resolution", []byte(fmt.Sprintf("%dx%d", st.Active.Width, st.Active.Height)), false)
 						_ = m.publishMessage(c, m.branch()+"/fps", []byte(strconv.Itoa(st.Active.FPS)), false)
 					}

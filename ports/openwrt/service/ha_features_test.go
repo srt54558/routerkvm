@@ -3,8 +3,12 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -166,5 +170,58 @@ func TestExternalPowerAndPXE(t *testing.T) {
 	w := req(a, "POST", q+"https://10.20.10.8/boot/menu.ipxe", "", "https://"+testhost, "10.20.10.7", c)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "chain https://10.20.10.8/boot/menu.ipxe || exit") {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestHAOptionalCameraAndSnapshotDiscoveryLoopback(t *testing.T) {
+	a := fixture(t)
+	pki := newTestMQTTPKI(t, []net.IP{net.ParseIP("10.20.10.50")})
+	broker := newMQTTFakeBroker(t, pki.serverTLS)
+	broker.allowSubscriptions = true
+	img := testJPEG(t, 160, 90)
+	capMode := CaptureMode{160, 90, 15}
+	cap := newFakeCaptureBroker(t, map[CaptureMode][]byte{capMode: img})
+	a.h.socket = cap.sock
+	a.h.wanted = capMode
+	a.h.modes = func() ([]descriptorMode, error) { return descriptorList(capMode), nil }
+	a.haHub = func(slot, monitor string) (*hub, error) {
+		if slot != "pc" || monitor != "primary" {
+			return nil, errors.New("not paired")
+		}
+		return a.h, nil
+	}
+	cfg := testMQTTConfig(t, func(r *mqttFileConfig) {
+		r.Username = "u"
+		r.Password = "secret"
+		r.UseTLS = true
+		r.HADiscovery = mqttBoolPtr(true)
+		r.mqttFeatures = mqttFeatures{Target: "pc", Monitor: "primary", Snapshot: true, Camera: true, Selectors: true}
+		r.Extra = []mqttFeatures{{Target: "second", Monitor: "primary", Wake: true}}
+	})
+	opts := fastMQTTOptions(broker.addr(), time.Second)
+	opts.TLSConfig = &tls.Config{RootCAs: pki.caPool, ServerName: "10.20.10.50", MinVersion: tls.VersionTLS12}
+	_, stop := startTestMQTT(t, a, cfg, opts)
+	defer stop()
+	s := broker.waitFor(9*time.Second, func(s *mqttFakeSnapshot) bool {
+		_, ok := s.lastPublish("test/flint/targets/pc/primary/image")
+		return ok
+	})
+	image, _ := s.lastPublish("test/flint/targets/pc/primary/image")
+	if image.retain || !bytes.Equal(image.payload, img) {
+		t.Fatal("not intact ephemeral JPEG")
+	}
+	for _, q := range []string{"homeassistant/camera/test-install_pc_primary/hdmi/config", "homeassistant/button/test-install_pc_primary/snapshot/config", "homeassistant/select/test-install_pc_primary/fps/config", "homeassistant/button/test-install_second_primary/wake/config"} {
+		if _, ok := s.lastPublish(q); !ok {
+			t.Fatalf("missing entity %s", q)
+		}
+	}
+	for _, topic := range s.subscribes {
+		if strings.ContainsAny(topic, "#+") {
+			t.Fatal("wildcard subscribed")
+		}
+	}
+	stop()
+	if a.h.status().Viewers != 0 {
+		t.Fatal("capture not released")
 	}
 }

@@ -66,18 +66,19 @@ func (s *mqttFakeSnapshot) topics() map[string]int {
 }
 
 type mqttFakeBroker struct {
-	t           *testing.T
-	ln          net.Listener
-	mu          sync.Mutex
-	connects    []mqttFakeConnect
-	publishes   []mqttFakePublish
-	subscribes  []string
-	disconnects int
-	rejectFirst int
-	conns       map[net.Conn]struct{}
-	notify      chan struct{}
-	wg          sync.WaitGroup
-	closeOnce   sync.Once
+	allowSubscriptions bool
+	t                  *testing.T
+	ln                 net.Listener
+	mu                 sync.Mutex
+	connects           []mqttFakeConnect
+	publishes          []mqttFakePublish
+	subscribes         []string
+	disconnects        int
+	rejectFirst        int
+	conns              map[net.Conn]struct{}
+	notify             chan struct{}
+	wg                 sync.WaitGroup
+	closeOnce          sync.Once
 }
 
 func newMQTTFakeBroker(t *testing.T, tlsConfig *tls.Config) *mqttFakeBroker {
@@ -395,6 +396,9 @@ func (b *mqttFakeBroker) serveConn(conn net.Conn) {
 			binary.BigEndian.PutUint16(ack[:2], packetID)
 			for i := range filters {
 				ack[2+i] = 0x80
+				if b.allowSubscriptions {
+					ack[2+i] = 0
+				}
 			}
 			if err := writeMQTTPacket(conn, 0x90, ack); err != nil {
 				return
