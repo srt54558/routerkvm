@@ -57,6 +57,9 @@ func (a *app) automationActions() map[string]kvm.OpenWrtAction {
 	}
 	for name, m := range a.reviewedMethods() {
 		res[name] = kvm.OpenWrtAction{Scope: "input", Tool: m.Tool, Description: m.Description, Schema: m.Schema, Available: m.Available, Run: func(ctx context.Context, actor kvm.OpenWrtActor, p map[string]any) (any, error) {
+			if apiMonitor(ctx) != "primary" {
+				return nil, errors.New("agent input is not calibrated for secondary monitors")
+			}
 			return m.Run(ctx, actor.TokenID, actor.SlotID, p, actor.Check)
 		}}
 	}

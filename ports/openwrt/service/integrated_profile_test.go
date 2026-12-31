@@ -4,6 +4,8 @@ package service
 
 import (
 	"bytes"
+	"context"
+	kvm "github.com/jetkvm/kvm"
 	"net"
 	"net/http/httptest"
 	"os"
@@ -108,5 +110,23 @@ func TestIntegratedSlotScopedScreenshotAndRecovery(t *testing.T) {
 	}
 	if _, ok := f.a.hidScene("other", "aux"); ok {
 		t.Fatal("no HID hardware but allowed control")
+	}
+}
+
+// A token that viewed a secondary capture surface must not apply those pixel
+// coordinates to the primary. Test the actual registered action before it
+// touches approval state or opens hardware.
+func TestIntegratedSecondaryMonitorCannotDrivePrimary(t *testing.T) {
+	f := newAutomationFixture(t)
+	actions := f.a.automationActions()
+	for _, name := range []string{"requestKeyPress", "requestPointerMove", "requestPointerClick"} {
+		op, ok := actions[name]
+		if !ok {
+			t.Fatalf("missing action %s", name)
+		}
+		ctx := context.WithValue(context.Background(), apiMonitorKey{}, "secondary")
+		if _, e := op.Run(ctx, kvm.OpenWrtActor{TokenID: "fixture", SlotID: "default", Check: func() error { return nil }}, nil); e == nil || e.Error() != "agent input is not calibrated for secondary monitors" {
+			t.Fatalf("%s: wrong monitor not rejected: %v", name, e)
+		}
 	}
 }
