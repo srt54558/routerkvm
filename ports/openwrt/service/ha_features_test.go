@@ -196,7 +196,7 @@ func TestHAOptionalCameraAndSnapshotDiscoveryLoopback(t *testing.T) {
 		r.Password = "secret"
 		r.UseTLS = true
 		r.HADiscovery = mqttBoolPtr(true)
-		r.mqttFeatures = mqttFeatures{Target: "pc", Monitor: "primary", Snapshot: true, Camera: true, Selectors: true}
+		r.mqttFeatures = mqttFeatures{Target: "pc", Monitor: "primary", Snapshot: true, Camera: true, Selectors: true, Alerts: true}
 		r.Extra = []mqttFeatures{{Target: "second", Monitor: "primary", Wake: true}}
 	})
 	opts := fastMQTTOptions(broker.addr(), time.Second)
@@ -220,6 +220,30 @@ func TestHAOptionalCameraAndSnapshotDiscoveryLoopback(t *testing.T) {
 		if strings.ContainsAny(topic, "#+") {
 			t.Fatal("wildcard subscribed")
 		}
+	}
+	c := ownerCookie(t, a)
+	report := func(target, data string) int {
+		return req(a, "POST", "/routerkvm/integrations/alert?target="+target+"&monitor=primary", data, "https://"+testhost, "10.20.10.7", c).Code
+	}
+	if n := report("pc", `{"event":"ocr_match","text":"private fixture"}`); n != 400 {
+		t.Fatalf("unexpected payload accepted: %d", n)
+	}
+	if n := report("second", `{"event":"ocr_match"}`); n != 409 {
+		t.Fatalf("wrong slot: %d", n)
+	}
+	if n := report("pc", `{"event":"ocr_match"}`); n != 200 {
+		t.Fatalf("first event: %d", n)
+	}
+	reportSnap := broker.waitFor(time.Second, func(s *mqttFakeSnapshot) bool {
+		_, ok := s.lastPublish("test/flint/targets/pc/primary/event")
+		return ok
+	})
+	v, _ := reportSnap.lastPublish("test/flint/targets/pc/primary/event")
+	if string(v.payload) != `{"event_type":"ocr_match"}` || v.retain {
+		t.Fatal("not redacted ephemeral event")
+	}
+	if n := report("pc", `{"event":"stream_stalled"}`); n != 429 {
+		t.Fatal("rate gate", n)
 	}
 	stop()
 	if a.h.status().Viewers != 0 {

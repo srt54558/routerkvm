@@ -23,3 +23,9 @@ The first step only creates a short-lived single-use challenge. The second requi
 ## PXE/iPXE
 
 The app can export a target-specific iPXE chain script to a nominated private HTTPS boot server. It is not a DHCP/TFTP service, image store or USB drive. Place a known-good signed rescue boot chain and verified artifacts on an existing trusted boot server; configure UEFI and pre-existing network boot services separately. DHCP options, initial iPXE binary, firmware trust roots, boot-server TLS, Secure Boot and architecture must match the target. The test fixture checks the emitted script and rejects mismatched LAN server addresses, unsafe paths and injected commands; it does not boot a real machine. A full nonpersistent test with an isolated EFI VM and an audited image is a **separate release gate**. Do not modify the primary router DHCP or boot real machines automatically.
+
+Up to eight target/monitor pairs can share one validated broker connection. Discovery IDs are per slot and monitor. Monitor alerts require explicit opt-in on both source and broker sides; only fixed redacted event codes (`ocr_match`, `stream_stalled`) are accepted and published, non-retained, at most once per minute per binding. No recognized phrase or image is carried by an alert. The camera option separately authorizes images.
+
+Administrative integration tokens require the all-slot `integrations` scope to get redacted settings or update the shared broker. Target-specific `power` scope permits a WoL submission to a configured target or a request for a human to approve external switching. A token cannot confirm its own destructive power request; the owner still enters the target-specific phrase in Target recovery.
+
+Home Assistant protocol references: [MQTT Camera](https://www.home-assistant.io/integrations/camera.mqtt/), [MQTT Select](https://www.home-assistant.io/integrations/select.mqtt/), [MQTT Event](https://www.home-assistant.io/integrations/event.mqtt/).
