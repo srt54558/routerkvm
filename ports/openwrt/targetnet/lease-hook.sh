@@ -32,10 +32,9 @@ case "$1" in
         [ "$previous" = "$address" ] && exit 0
         rm -f "$file" || exit 1
         ip -4 addr flush dev "$dev" scope global || exit 1
-        # New static assignments must not claim an already occupied address.
-        # r9 root-owned static assignments are preserved on migration; all
-        # subsequently app-selected static IPs need a real duplicate check.
-        if [ "${RK_TARGET_ADDRESS-dhcp}" != dhcp ] && ! "$INGRESS" inherited-static "$slot" "$address"; then
+        # Check inside the isolated target namespace even for inherited r9
+        # addresses; never assume a former lease/assignment is still free.
+        if [ "${RK_TARGET_ADDRESS-dhcp}" != dhcp ]; then
             "$INGRESS" dad "$slot" "$address" || exit 1
         fi
         ip addr add "$address/$prefix" dev "$dev" || exit 1

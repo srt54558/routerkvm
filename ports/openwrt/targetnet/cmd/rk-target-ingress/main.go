@@ -392,13 +392,6 @@ func run(args []string) int {
 		}
 		return 0
 	}
-	if len(args) == 3 && args[0] == "inherited-static" {
-		c, ok, e := targetnet.ReadNetConfig(targetnet.ConfigPath, 0, targetnet.WebGID)
-		if e == nil && ok && args[2] != "" && c.StaticIPs[args[1]] == args[2] {
-			return 0
-		}
-		return 1
-	}
 	if len(args) == 1 && args[0] == "plan" {
 		p, err := loadPlan()
 		if err != nil {

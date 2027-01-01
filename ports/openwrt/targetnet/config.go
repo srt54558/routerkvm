@@ -86,7 +86,7 @@ func ReadNetConfig(path string, requiredUID, requiredGID uint32) (*NetConfig, bo
 	if path == "" {
 		return nil, false, errors.New("missing target-net config path")
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, false, nil
@@ -166,7 +166,7 @@ func ReadIdentityDeviceID(path string, webUID uint32) (string, error) {
 	if err != nil || !dst.IsDir() || dst.Mode()&os.ModeSymlink != 0 || dst.Mode().Perm()&0o077 != 0 {
 		return "", errors.New("identity directory is not private")
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", fmt.Errorf("identity: %w", err)
 	}
@@ -260,7 +260,7 @@ func decodePlatform(data []byte) (Platform, error) {
 
 // ReadPlatform enforces the same root-owned private file rule as the service.
 func ReadPlatform(path string, requiredUID uint32) (Platform, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return Platform{}, fmt.Errorf("platform config: %w", err)
 	}
@@ -422,11 +422,10 @@ func FormatPlan(p Plan) string {
 
 // LoadPlanFromFiles reads all fixed-path inputs and returns the effective plan.
 func LoadPlanFromFiles(configPath, identityPath, platformPath, registryPath string, uid, gid uint32) (Plan, error) {
-	cfg, present, err := ReadNetConfig(configPath, uid, gid)
+	cfg, _, err := ReadNetConfig(configPath, uid, gid)
 	if err != nil {
 		return Plan{}, err
 	}
-	_ = present // legacy config optional; never selects application mode
 	plat, err := ReadPlatform(platformPath, uid)
 	if err != nil {
 		return Plan{}, err
