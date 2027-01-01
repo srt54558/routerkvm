@@ -58,7 +58,7 @@ func TestPlanUsesStableIdentityAndImplicitDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &NetConfig{Enabled: true, Slots: []string{"default", "absent"}, Ports: []int{443}}
+	cfg := &NetConfig{Slots: []string{"default", "absent"}, Ports: []int{443}}
 	platform := Platform{Interface: "br-lan", MgmtIP: netip.MustParseAddr("192.168.9.1"), Subnet: netip.MustParsePrefix("192.168.9.0/24")}
 	a, err := BuildPlan(cfg, platform, state.Snapshot(), "persisted-device-id")
 	if err != nil {
@@ -122,7 +122,7 @@ func TestStaticIPPlanValidation(t *testing.T) {
 		{"duplicate", map[string]string{"default": "10.20.10.14", "other": "10.20.10.14"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := &NetConfig{Enabled: true, Slots: []string{"default", "other"}, Ports: []int{443}, StaticIPs: tc.ips}
+			cfg := &NetConfig{Slots: []string{"default", "other"}, Ports: []int{443}, StaticIPs: tc.ips}
 			p, err := BuildPlan(cfg, plat, store.Snapshot(), "device")
 			if (err == nil) != tc.valid {
 				t.Fatalf("plan error: %v", err)

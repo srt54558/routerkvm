@@ -1,4 +1,4 @@
-// Package targetnet implements opt-in, app-owned per-target LAN identities.
+// Package targetnet implements dedicated, app-owned per-target LAN identities.
 // It never edits global router configuration, routes, DNS or firewall state.
 package targetnet
 
@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/jetkvm/kvm/ports/openwrt/targets"
 )
@@ -39,10 +40,9 @@ const (
 	maxRegistryStateFile = 131072
 )
 
-// NetConfig is the exact opt-in schema accepted at /opt/routerkvm/config/target-net.json.
+// NetConfig represents a validated plan or the legacy r9 address file.
 // Unknown fields and duplicate slots/ports are rejected.
 type NetConfig struct {
-	Enabled   bool
 	Slots     []string
 	Ports     []int
 	StaticIPs map[string]string
@@ -81,7 +81,7 @@ func (c *NetConfig) validate() error {
 }
 
 // ReadNetConfig reads a root:64183 0640 regular file without following symlinks.
-// A missing file means disabled. Any other error fails closed.
+// A missing legacy file means no inherited static overrides. Any other error fails closed.
 func ReadNetConfig(path string, requiredUID, requiredGID uint32) (*NetConfig, bool, error) {
 	if path == "" {
 		return nil, false, errors.New("missing target-net config path")
@@ -130,7 +130,7 @@ func ReadNetConfig(path string, requiredUID, requiredGID uint32) (*NetConfig, bo
 	if raw.Enabled == nil || raw.Slots == nil || raw.Ports == nil {
 		return nil, false, errors.New("target-net config requires enabled, slots and ports")
 	}
-	c := &NetConfig{Enabled: *raw.Enabled, Slots: append([]string{}, raw.Slots...), Ports: append([]int{}, raw.Ports...), StaticIPs: raw.StaticIPs}
+	c := &NetConfig{Slots: append([]string{}, raw.Slots...), Ports: append([]int{}, raw.Ports...), StaticIPs: raw.StaticIPs}
 	if err := c.validate(); err != nil {
 		return nil, false, err
 	}
@@ -292,7 +292,7 @@ type PlanSlot struct {
 }
 
 type Plan struct {
-	Enabled bool
+	Recheck int64
 	Slots   []PlanSlot
 	Plat    Platform
 	Port    int
@@ -326,8 +326,8 @@ func HostPeerMAC(mac string) (string, error) {
 // the existing registry semantics (implicit default, temporary suspension).
 func BuildPlan(cfg *NetConfig, plat Platform, state targets.State, deviceID string) (Plan, error) {
 	out := Plan{Plat: plat, Port: TargetPort}
-	if cfg == nil || !cfg.Enabled {
-		return out, nil
+	if cfg == nil {
+		return Plan{}, errors.New("missing effective plan")
 	}
 	if err := cfg.validate(); err != nil {
 		return Plan{}, err
@@ -345,7 +345,7 @@ func BuildPlan(cfg *NetConfig, plat Platform, state targets.State, deviceID stri
 			return Plan{}, errors.New("static IP is broadcast")
 		}
 	}
-	out.Enabled = true
+
 	previews, err := targets.Plan(deviceID, state)
 	if err != nil {
 		return Plan{}, err
@@ -387,7 +387,7 @@ func BuildPlan(cfg *NetConfig, plat Platform, state targets.State, deviceID stri
 		if err != nil {
 			return Plan{}, err
 		}
-		if e.Hostname != slot+"-kvm" || !targets.ValidID(e.Slot) || !ifacePattern.MatchString(e.BridgePeer) || len(e.BridgePeer) > 15 {
+		if !targets.ValidID(e.Slot) || !ifacePattern.MatchString(e.BridgePeer) || len(e.BridgePeer) > 15 {
 			return Plan{}, errors.New("invalid plan fields")
 		}
 		for _, pair := range [][3]string{{"mac", e.MAC, slot}, {"mac", hostmac, slot}, {"if", e.BridgePeer, slot}, {"if", nsif, slot}} {
@@ -405,13 +405,11 @@ func BuildPlan(cfg *NetConfig, plat Platform, state targets.State, deviceID stri
 // FormatPlan emits space-separated records for the shell CLI. All fields are
 // restricted to slugs, decimal, hex, dots and colons.
 func FormatPlan(p Plan) string {
-	if !p.Enabled {
-		return "config disabled\n"
-	}
+
 	mgmt := p.Plat.MgmtIP.String()
 	mgmtCIDR := fmt.Sprintf("%s/%d", mgmt, p.Plat.Subnet.Bits())
 	var b strings.Builder
-	fmt.Fprintf(&b, "config enabled %s %s %s %s %d\n", p.Plat.Interface, p.Plat.Subnet.Masked().String(), mgmtCIDR, mgmt, p.Port)
+	fmt.Fprintf(&b, "config dedicated %s %s %s %s %d %d\n", p.Plat.Interface, p.Plat.Subnet.Masked().String(), mgmtCIDR, mgmt, p.Port, p.Recheck)
 	for _, s := range p.Slots {
 		address := s.StaticIP
 		if address == "" {
@@ -428,9 +426,7 @@ func LoadPlanFromFiles(configPath, identityPath, platformPath, registryPath stri
 	if err != nil {
 		return Plan{}, err
 	}
-	if !present || !cfg.Enabled {
-		return Plan{Enabled: false, Port: TargetPort}, nil
-	}
+	_ = present // legacy config optional; never selects application mode
 	plat, err := ReadPlatform(platformPath, uid)
 	if err != nil {
 		return Plan{}, err
@@ -443,5 +439,25 @@ func LoadPlanFromFiles(configPath, identityPath, platformPath, registryPath stri
 	if err != nil {
 		return Plan{}, err
 	}
-	return BuildPlan(cfg, plat, store.Snapshot(), deviceID)
+	state := store.Snapshot()
+	policy, err := ReadPolicy(filepath.Join(filepath.Dir(registryPath), PolicyFile))
+	if err != nil {
+		return Plan{}, err
+	}
+	effective := Effective(cfg, policy, state, time.Now())
+	plan, err := BuildPlan(effective, plat, state, deviceID)
+	if err != nil {
+		return Plan{}, err
+	}
+	now := time.Now().Unix()
+	for _, c := range policy.Changes {
+		if c.Until > now && (plan.Recheck == 0 || c.Until < plan.Recheck) {
+			plan.Recheck = c.Until
+		}
+	}
+	names := DHCPNames(state, DisplayName(identityPath))
+	for i := range plan.Slots {
+		plan.Slots[i].Hostname = names[plan.Slots[i].Slot]
+	}
+	return plan, nil
 }

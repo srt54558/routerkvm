@@ -34,7 +34,7 @@ func loadPlan() (targetnet.Plan, error) {
 }
 
 func slotInPlan(p targetnet.Plan, slot string) (targetnet.PlanSlot, bool) {
-	if !p.Enabled || !targets.ValidID(slot) {
+	if !targets.ValidID(slot) {
 		return targetnet.PlanSlot{}, false
 	}
 	for _, s := range p.Slots {
@@ -385,6 +385,13 @@ func serve(ctx context.Context, slot string) error {
 }
 
 func run(args []string) int {
+	if len(args) == 3 && args[0] == "inherited-static" {
+		c, ok, e := targetnet.ReadNetConfig(targetnet.ConfigPath, 0, targetnet.WebGID)
+		if e == nil && ok && args[2] != "" && c.StaticIPs[args[1]] == args[2] {
+			return 0
+		}
+		return 1
+	}
 	if len(args) == 1 && args[0] == "plan" {
 		p, err := loadPlan()
 		if err != nil {

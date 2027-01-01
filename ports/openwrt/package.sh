@@ -5,7 +5,6 @@ stage=$(mktemp -d "$out/package.XXXXXXXX"); trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/bin" "$stage/static"
 cp "$out/bin/routerkvm" "$out/helpers/"*-capture "$stage/bin/"
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 "${GO_TOOL:-go}" build -trimpath -o "$stage/bin/rk-target-ingress" ./ports/openwrt/targetnet/cmd/rk-target-ingress
-cp ports/openwrt/targetnet/provision-default.sh "$stage/bin/rk-target-provision-default"
 cp ports/openwrt/targetnet/supervisor.sh "$stage/bin/rk-target-supervisor"
 cp ports/openwrt/targetnet/lease-hook.sh "$stage/bin/rk-target-net-lease-hook"
 cp -R static/assets "$stage/static/assets"

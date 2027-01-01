@@ -63,7 +63,7 @@ cleanup_one() {
         fi
     fi
     [ -z "$current" ] || ip netns delete "$ns" || return 1
-    rm -f "$WORK/$slot.ip" "$state"
+    rm -f "$WORK/$slot.ip" "$TARGETS/$slot.address-state" "$state"
 }
 cleanup_all() {
     failed=0
@@ -104,20 +104,11 @@ printf '%s\n' "$$" > "$LOCK/pid" || exit 1
 trap 'exit 0' TERM INT HUP
 trap finish EXIT
 cleanup_all || exit 1
-"$INGRESS" plan > "$WORK/plan.$$" || { log 'cannot load target plan'; exit 1; }
-exec 3< "$WORK/plan.$$"
-read -r tag enabled bridge subnet cidr mgmt port extra <&3 || exit 1
-[ "$tag" = config ] || exit 1
-if [ "$enabled" = disabled ]; then
-    [ -z "$bridge$subnet$cidr$mgmt$port$extra" ] || exit 1
-    exit 0
-fi
-[ "$enabled" = enabled ] && valid_name "$bridge" && [ "$port" = 443 ] && [ -z "$extra" ] || exit 1
-prefix=${cidr#*/}
-number "$prefix" && [ "$prefix" -le 30 ] || exit 1
-[ -d "/sys/class/net/$bridge/bridge" ] || { log 'management interface is not a bridge'; exit 1; }
-while read -r tag slot mac host ns hostmac hostname staticip extra <&3; do
-    [ "$tag" = slot ] && valid_slot "$slot" && valid_name "$host" && valid_name "$ns" && [ "$hostname" = "$slot-kvm" ] && [ -n "$staticip" ] && [ -z "$extra" ] || exit 1
+valid_hostname() {
+    case "$1" in ''|-*|*-|*[!a-z0-9-]*) return 1;; esac
+    [ "${#1}" -le 63 ]
+}
+add_slot() {
     # ip netns add and link add must both fail rather than reuse an existing object.
     [ ! -e "/var/run/netns/$ns" ] && [ ! -L "/var/run/netns/$ns" ] && [ ! -e "/sys/class/net/$host" ] || { log "slot $slot conflicts with an existing resource"; exit 1; }
     ip netns add "$ns" || exit 1
@@ -135,24 +126,74 @@ while read -r tag slot mac host ns hostmac hostname staticip extra <&3; do
     ip link set dev "$host" up || exit 1
     ip -n "$ns" link set dev lo up || exit 1
     ip -n "$ns" link set dev "$ns" up || exit 1
+    # Do not send initial DHCPDISCOVER or static DAD while STP still drops
+    # packets on our new port; never change the real bridge's STP settings.
+    count=0
+    while [ "$(cat "/sys/class/net/$host/brport/state" 2>/dev/null)" != 3 ]; do
+        [ "$count" -lt 40 ] || { log "target $slot bridge did not reach forwarding"; exit 1; }
+        count=$((count+1)); sleep 1
+    done
     if [ "$staticip" = - ]; then
-        RK_TARGET_SLOT=$slot RK_TARGET_IF=$ns RK_TARGET_PREFIX=$prefix ip netns exec "$ns" udhcpc -f -B -i "$ns" -x "hostname:$hostname" -s "$HOOK" &
+        RK_TARGET_ADDRESS=dhcp RK_TARGET_SLOT=$slot RK_TARGET_IF=$ns RK_TARGET_PREFIX=$prefix ip netns exec "$ns" udhcpc -f -B -i "$ns" -x "hostname:$hostname" -s "$HOOK" &
         dhcp=$!
     else
-        RK_TARGET_SLOT=$slot RK_TARGET_IF=$ns RK_TARGET_PREFIX=$prefix interface=$ns ip=$staticip ip netns exec "$ns" "$HOOK" bound || exit 1
+        RK_TARGET_ADDRESS=$staticip RK_TARGET_SLOT=$slot RK_TARGET_IF=$ns RK_TARGET_PREFIX=$prefix interface=$ns ip=$staticip ip netns exec "$ns" "$HOOK" bound || exit 1
     fi
     write_state || exit 1
     ip netns exec "$ns" "$INGRESS" serve "$slot" &
     proxy=$!
     write_state || exit 1
-done
-exec 3<&-
-# A child exiting is a service failure; procd can restart the complete lifecycle.
+}
+
+# Only examine app-owned state. Atomic file replacements change the inode.
+# Periodic full evaluation also expires provisional changes if the viewer dies.
+stamp() {
+   ls -id /opt/routerkvm/config/target-net.json /opt/routerkvm/config/userdata/identity.json /opt/routerkvm/config/userdata/target-profiles.json /opt/routerkvm/config/userdata/dedicated-addresses.json 2>/dev/null || :
+}
+last=initial; deadline=0; retry=0
 while :; do
+    now=$(stamp)
+    due=0
+    if [ "$deadline" -gt 0 ] && [ "$(date +%s)" -ge "$deadline" ]; then due=1; fi
+    if [ "$now" != "$last" ] || [ "$due" = 1 ] || [ "$retry" = 1 ]; then
+        retry=0
+        # A partial/corrupt state never replaces a good running plan.
+        if "$INGRESS" plan > "$WORK/plan.$$"; then
+            exec 3< "$WORK/plan.$$"
+            read -r tag mode bridge subnet cidr mgmt port deadline extra <&3 || exit 1
+            [ "$tag" = config ] && [ "$mode" = dedicated ] && valid_name "$bridge" && [ "$port" = 443 ] && number "$deadline" && [ -z "$extra" ] || exit 1
+            prefix=${cidr#*/}
+            number "$prefix" && [ "$prefix" -le 30 ] || exit 1
+            [ -d "/sys/class/net/$bridge/bridge" ] && [ "$(cat "/sys/class/net/$bridge/addr_assign_type")" = 3 ] || { log 'management bridge identity not pinned'; exit 1; }
+            for state in "$WORK"/slots/*.state; do
+                [ -f "$state" ] || continue
+                prev=${state%.state}.plan
+                if [ ! -f "$prev" ] || ! grep -Fxq "$(cat "$prev")" "$WORK/plan.$$"; then
+                    cleanup_one "$state" || exit 1
+                    rm -f "$prev"
+                fi
+            done
+            while read -r tag slot mac host ns hostmac hostname staticip extra <&3; do
+                [ "$tag" = slot ] && valid_slot "$slot" && valid_name "$host" && valid_name "$ns" && valid_hostname "$hostname" && [ -n "$staticip" ] && [ -z "$extra" ] || exit 1
+                [ ! -f "$WORK/slots/$slot.state" ] || continue
+                if ! (add_slot); then
+                    if [ -f "$WORK/slots/$slot.state" ]; then cleanup_one "$WORK/slots/$slot.state" || exit 1; fi
+                    log "target $slot failed to provision, other targets retained"; retry=1; continue
+                fi
+                printf 'slot %s %s %s %s %s %s %s\n' "$slot" "$mac" "$host" "$ns" "$hostmac" "$hostname" "$staticip" > "$WORK/slots/$slot.plan"
+            done
+            exec 3<&-
+            last=$now
+        fi
+    fi
     for state in "$WORK"/slots/*.state; do
         [ -e "$state" ] || continue
         read -r s n i h x d p < "$state" || exit 1
-        { [ "$d" = - ] || kill -0 "$d" 2>/dev/null; } && kill -0 "$p" 2>/dev/null || { log "slot $s process exited"; exit 1; }
+        if ! { { [ "$d" = - ] || kill -0 "$d" 2>/dev/null; } && kill -0 "$p" 2>/dev/null; }; then
+            cleanup_one "$state" || exit 1
+            rm -f "${state%.state}.plan"; last=invalid
+        fi
     done
-    sleep 2 & wait $!
+    delay=2; [ "$retry" != 1 ] || delay=8
+    sleep "$delay" & wait $!
 done

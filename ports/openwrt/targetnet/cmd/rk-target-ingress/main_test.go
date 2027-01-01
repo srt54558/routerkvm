@@ -18,7 +18,7 @@ import (
 
 func TestValidateAddress(t *testing.T) {
 	t.Setenv("router", "")
-	p := targetnet.Plan{Enabled: true, Slots: []targetnet.PlanSlot{{Slot: "default"}}, Plat: targetnet.Platform{Subnet: netip.MustParsePrefix("192.168.241.0/24"), MgmtIP: netip.MustParseAddr("192.168.241.1")}}
+	p := targetnet.Plan{Slots: []targetnet.PlanSlot{{Slot: "default"}}, Plat: targetnet.Platform{Subnet: netip.MustParsePrefix("192.168.241.0/24"), MgmtIP: netip.MustParseAddr("192.168.241.1")}}
 	for _, tc := range []struct {
 		slot, ip string
 		valid    bool
