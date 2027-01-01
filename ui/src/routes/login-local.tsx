@@ -24,7 +24,8 @@ const loader: LoaderFunction = async () => {
 
   const deviceRes = await api.GET(`${DEVICE_API}/device`);
   if (deviceRes.ok) {
-    if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" && (await navigateDedicated())) return null;
+    if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" && (await navigateDedicated()))
+      return null;
     return redirect("/");
   }
   if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
@@ -39,9 +40,12 @@ async function navigateDedicated(): Promise<boolean> {
   const response = await api.GET("/flint/platform");
   if (!response.ok) return false;
   const profile = await response.json();
-  if (profile.directoryMode) { window.location.assign("/"); return true; }
+  if (profile.directoryMode) return false;
   if (typeof profile.dedicatedTarget === "string" && typeof profile.dedicatedMonitor === "string") {
-    const query = new URLSearchParams({ slot: profile.dedicatedTarget, monitor: profile.dedicatedMonitor });
+    const query = new URLSearchParams({
+      slot: profile.dedicatedTarget,
+      monitor: profile.dedicatedMonitor,
+    });
     window.location.assign("/?" + query);
     return true;
   }

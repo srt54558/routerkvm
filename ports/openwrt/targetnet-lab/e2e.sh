@@ -54,8 +54,8 @@ mgmt=https://192.168.77.1:9443
 target=https://$lease
 code=$(request -o /tmp/login-body -w '%{http_code}' -c /tmp/mgmt.cookie -H "Origin: $mgmt" -H 'Content-Type: application/json' --data "{\"password\":\"$password\"}" "$mgmt/auth/login-local")
 [ "$code" = 200 ] || { echo "FAIL management login HTTP $code"; cat /tmp/login-body; exit 1; }
-request -b /tmp/mgmt.cookie "$mgmt/" >/tmp/directory
- grep -q "https://$lease/" /tmp/directory || { echo 'FAIL authenticated directory'; head -c 100 /tmp/directory; echo; exit 1; }
+request -b /tmp/mgmt.cookie "$mgmt/routerkvm/targets" >/tmp/directory
+ grep -q "\"ip\":\"$lease\"" /tmp/directory || { echo 'FAIL authenticated directory'; head -c 100 /tmp/directory; echo; exit 1; }
 echo 'PASS authenticated management directory'
 code=$(request -o /dev/null -w '%{http_code}' "$mgmt/flint/status")
 [ "$code" = 403 ] || { echo "FAIL healthy directory mode status HTTP $code (expected 403)"; exit 1; }

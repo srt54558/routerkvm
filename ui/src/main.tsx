@@ -9,12 +9,14 @@ import {
   type RouteObject,
   RouterProvider,
   useRouteError,
+  useLoaderData,
 } from "react-router";
 
 import api, { localLoginPath } from "@/api";
 import { unversionedCloudPath } from "@/cloudVersion";
 import Notifications from "@/notifications";
 import Root from "@/root";
+import TargetDirectory from "@/routerkvm/TargetDirectory";
 import { initTestHooks } from "@/test/testHooks";
 import { CLOUD_API, CLOUD_ENABLE_VERSIONED_UI, DEVICE_API } from "@/ui.config";
 import Card from "@components/Card";
@@ -339,32 +341,73 @@ const devRoutes: RouteObject[] = import.meta.env.DEV
     ]
   : [];
 
+function RouterKVMHome() {
+  const data = useLoaderData() as { directoryMode?: boolean } | null;
+  return data?.directoryMode ? <TargetDirectory /> : <DeviceRoute />;
+}
+
 if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
-  router = createBrowserRouter([{
-    element: <Shell />, HydrateFallback: () => null, errorElement: <ErrorBoundary />,
-    children: [
-      { path: "/login-local", element: <LoginLocalRoute />, loader: LoginLocalRoute.loader, action: LoginLocalRoute.action },
-      { path: "/", element: <DeviceRoute />, loader: DeviceRoute.loader, children: [
-        { path: "settings", element: <SettingsRoute />, children: [
-          { index: true, element: null },
-          { path: "general", element: <SettingsGeneralIndexRoute /> },
-          { path: "targets", element: <RouterTargetsRoute /> },
-          { path: "mqtt", element: <SettingsMqttRoute /> },
-          { path: "access", children: [
-            {index:true, element:<SettingsAccessIndexRoute />, loader:SettingsAccessIndexRoute.loader},
-            {path:"local-auth",element:<SettingsAccessLocalAuthRoute />}
-          ]},
-          {path:"macros",children:[{index:true,element:<SettingsMacrosRoute/>},{path:"add",element:<SettingsMacrosAddRoute/>},{path:":macroId/edit",element:<SettingsMacrosEditRoute/>}]},
-          { path: "video", element: <SettingsVideoRoute /> },
-          { path: "appearance", element: <SettingsAppearanceRoute /> },
-          { path: "developer", element: <SettingsDeveloperRoute /> },
-          { path: "access/agents", element: <SettingsAccessAgentsRoute /> },
-          { path: "access/vnc", element: <SettingsAccessVncRoute /> },
-        ]},
-      ]},
-      { path:"*", element:<NotFoundPage/> },
-    ],
-  }]);
+  router = createBrowserRouter([
+    {
+      element: <Shell />,
+      HydrateFallback: () => null,
+      errorElement: <ErrorBoundary />,
+      children: [
+        {
+          path: "/login-local",
+          element: <LoginLocalRoute />,
+          loader: LoginLocalRoute.loader,
+          action: LoginLocalRoute.action,
+        },
+        {
+          path: "/",
+          element: <RouterKVMHome />,
+          loader: async (args, context) => {
+            const profile = await api.GET("/flint/platform");
+            if (profile.ok && (await profile.json()).directoryMode) return { directoryMode: true };
+            return (await DeviceRoute.loader!(args, context)) ?? { authMode: null };
+          },
+          children: [
+            {
+              path: "settings",
+              element: <SettingsRoute />,
+              children: [
+                { index: true, element: null },
+                { path: "general", element: <SettingsGeneralIndexRoute /> },
+                { path: "targets", element: <RouterTargetsRoute /> },
+                { path: "mqtt", element: <SettingsMqttRoute /> },
+                {
+                  path: "access",
+                  children: [
+                    {
+                      index: true,
+                      element: <SettingsAccessIndexRoute />,
+                      loader: SettingsAccessIndexRoute.loader,
+                    },
+                    { path: "local-auth", element: <SettingsAccessLocalAuthRoute /> },
+                  ],
+                },
+                {
+                  path: "macros",
+                  children: [
+                    { index: true, element: <SettingsMacrosRoute /> },
+                    { path: "add", element: <SettingsMacrosAddRoute /> },
+                    { path: ":macroId/edit", element: <SettingsMacrosEditRoute /> },
+                  ],
+                },
+                { path: "video", element: <SettingsVideoRoute /> },
+                { path: "appearance", element: <SettingsAppearanceRoute /> },
+                { path: "developer", element: <SettingsDeveloperRoute /> },
+                { path: "access/agents", element: <SettingsAccessAgentsRoute /> },
+                { path: "access/vnc", element: <SettingsAccessVncRoute /> },
+              ],
+            },
+          ],
+        },
+        { path: "*", element: <NotFoundPage /> },
+      ],
+    },
+  ]);
 } else if (isOnDevice) {
   router = createBrowserRouter([
     {

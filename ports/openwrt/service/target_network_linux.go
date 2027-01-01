@@ -83,7 +83,8 @@ func (n *targetRuntimeNetwork) entries() ([]targetDirectoryEntry, bool) {
 		if err != nil {
 			return nil, false
 		}
-		rows = append(rows, targetDirectoryEntry{Slot: s.slot, Name: p.Name, MAC: mac, IP: ip.String(), Fingerprint: cert.fingerprint, Certificate: cert.pem})
+		name := directoryTargetName(p.ID, p.Name, kvm.OpenWrtMetadata())
+		rows = append(rows, targetDirectoryEntry{Slot: s.slot, Name: name, MAC: mac, IP: ip.String(), Fingerprint: cert.fingerprint, Certificate: cert.pem})
 	}
 	return rows, true
 }
