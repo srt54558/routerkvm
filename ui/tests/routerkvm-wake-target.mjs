@@ -212,13 +212,15 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME_BIN,
   headless: true,
 });
-const pages = [];
+let activePage;
 
 async function createPage(bundle, path, fixture) {
+  // Each case owns a separate context. Release its renderer before the next case.
+  await activePage?.close();
   const page = await browser.newPage({
     viewport: fixture.viewport ?? { width: 1280, height: 800 },
   });
-  pages.push(page);
+  activePage = page;
   const errors = [];
   page.on("pageerror", error => {
     errors.push(error);
@@ -269,6 +271,12 @@ async function createPage(bundle, path, fixture) {
       requests: [],
       resolved: [],
     };
+    // Tests can keep a specific slot's reply in flight until the intended
+    // user interaction completes, independent of browser/process load.
+    let release;
+    const held = initial.holdPresence;
+    const gate = new Promise(resolve => { release = resolve; });
+    window.releasePresence = () => release();
     window.__fixture = state;
     window.__notifications = [];
     window.fetch = (input, init = {}) => {
@@ -295,7 +303,7 @@ async function createPage(bundle, path, fixture) {
         const delay = state.presenceDelay[slot] ?? 0;
         const fail = !!state.presenceFail[slot];
         const ignoreAbort = !!state.ignoreAbort;
-        return waitFor(delay, init.signal, ignoreAbort, () => {
+        return (slot === held ? gate : Promise.resolve()).then(() => waitFor(delay, init.signal, ignoreAbort, () => {
           state.resolved.push({ slot, value });
           if (fail) return Promise.reject(new TypeError("Failed to fetch"));
           if (value && typeof value === "object" && typeof value.__status === "number") {
@@ -305,7 +313,7 @@ async function createPage(bundle, path, fixture) {
             status: 200,
             headers: { "Content-Type": "application/json" },
           });
-        });
+        }));
       }
       if (url.pathname === "/routerkvm/integrations/wake" && method === "POST") {
         const slot = url.searchParams.get("target");
@@ -456,7 +464,7 @@ try {
         office: { configured: true, state: "online" },
         lab: { configured: true, state: "unknown" },
       },
-      presenceDelay: { lab: 350 },
+      holdPresence: "lab",
     });
     await page.waitForFunction(() => window.__fixture.resolved.some(entry => entry.slot === "office"));
     await page.waitForFunction(() => !document.querySelector('[aria-label="Wake on LAN"]'));
@@ -466,6 +474,7 @@ try {
     await dialog.getByText("Checking presence…", { exact: true }).waitFor();
     assert.equal(await dialog.getByText("Online", { exact: true }).count(), 0);
     await dialog.getByTestId("wake-target-name").getByText("Lab PC").waitFor();
+    await page.evaluate(() => window.releasePresence());
     await dialog.getByText("Unknown", { exact: true }).waitFor();
     assert.equal(await dialog.getByRole("button", { name: "Wake", exact: true }).count(), 1);
     assert.deepEqual(errors, []);
@@ -480,7 +489,7 @@ try {
         office: { configured: true, state: "online" },
         lab: { configured: true, state: "unknown" },
       },
-      presenceDelay: { office: 500 },
+      holdPresence: "office",
     });
     await waitForRequest(page, "/routerkvm/integrations/presence", "office");
     const dialog = await openWakePopover(page);
@@ -488,6 +497,7 @@ try {
     await waitForRequest(page, "/routerkvm/integrations/presence", "lab");
     await dialog.getByTestId("wake-target-name").getByText("Lab PC").waitFor();
     await dialog.getByText("Unknown", { exact: true }).waitFor();
+    await page.evaluate(() => window.releasePresence());
     await page.waitForFunction(() =>
       window.__fixture.resolved.some(entry => entry.slot === "office"),
     );
@@ -505,10 +515,10 @@ try {
     });
     await page.waitForFunction(() => window.__fixture.resolved.some(entry => entry.slot === "default"));
     await page.waitForFunction(() => !document.querySelector('[aria-label="Wake on LAN"]'));
-    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await page.context().setOffline(true);
     const dialog = await openWakePopover(page);
     await dialog.getByText("Connection lost. Presence will update when you reconnect.", { exact: true }).waitFor();
-    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await page.context().setOffline(false);
     await dialog.waitFor({ state: "hidden" });
     assert.equal(await page.getByRole("button", { name: "Wake on LAN" }).count(), 0);
     await page.evaluate(() => {
@@ -571,7 +581,6 @@ try {
     "RouterKVM target wake: implicit default, online, unknown, unconfigured, retarget, stale response, disconnect, upstream JSON-RPC: OK",
   );
 } finally {
-  await Promise.all(pages.map(page => page.close().catch(() => {})));
   await browser.close();
   server.close();
 }

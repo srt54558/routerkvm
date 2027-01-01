@@ -34,6 +34,9 @@ class Channel extends EventTarget {
 
 const state = { channel: null, errors: [] };
 const rtc = () => ({ rpcDataChannel: state.channel });
+// This is the stock RTC transport fixture, not the RouterKVM browser profile.
+deps["@/routerkvm/transport"] = { routerKVMProfile: false };
+deps["@/routerkvm/capabilities"] = { supportedRouterKVMRPCNames: new Set() };
 deps["react"] = { useCallback: fn => fn, useEffect: fn => void fn() };
 deps["@hooks/stores"] = deps["@/hooks/stores"] = {
   useRTCStore: Object.assign(rtc, { getState: rtc }),

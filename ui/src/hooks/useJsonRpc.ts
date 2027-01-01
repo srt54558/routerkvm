@@ -1,3 +1,4 @@
+import { routerKVMProfile } from "@/routerkvm/transport";
 import { supportedRouterKVMRPCNames } from "@/routerkvm/capabilities";
 import { useCallback, useEffect } from "react";
 
@@ -90,7 +91,7 @@ export function useJsonRpc(
       // Same JSON-RPC method and response contract; on the portable device
       // profile, controls use authenticated HTTPS instead of an RTC channel.
       // No synthetic RTC session or unsupported operation is reported as success.
-      if(import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1"){
+      if (routerKVMProfile) {
         const id=++requestCounter;
         const fail=(message:string,code:number)=>{callback?.({id,jsonrpc:"2.0",error:{message,code}});return false;};
         if (!supportedRouterKVMRPCNames.has(method)) return fail("Unavailable on this hardware profile", -32601);

@@ -25,7 +25,7 @@ const bundle = await rolldown({
           let giveBack = null;
           window.events = [];
           document.addEventListener("keydown", e => {
-            if (e.ctrlKey && e.shiftKey && e.code === "KeyV") {
+            if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "KeyV") {
               if (!e.repeat) giveBack = lendFocus(field);
               return;
             }
@@ -83,7 +83,20 @@ for (const type of [chromium, firefox]) {
         document.activeElement.blur();
         if (owner === "video") document.getElementById("video").focus();
       }, owner);
-      await tab.keyboard.press("Control+Shift+KeyV");
+      if (process.platform === "darwin" && type === chromium) {
+        // Chromium DevTools needs the AppKit editing command for Cmd+Shift+V.
+        // Playwright maps Cmd+V to Paste, but not the plain-text variant.
+        // Chromium still emits the real paste event (with its actual clipboard).
+        const cdp = await context.newCDPSession(tab);
+        const key = { code: "KeyV", key: "V", modifiers: 12, windowsVirtualKeyCode: 86 };
+        await cdp.send("Input.dispatchKeyEvent", {
+          type: "rawKeyDown", ...key, commands: ["PasteAndMatchStyle"],
+        });
+        await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+        await cdp.detach();
+      } else {
+        await tab.keyboard.press("ControlOrMeta+Shift+KeyV");
+      }
       const name = `${type.name()}, focus on the ${owner}`;
       assert.deepEqual(
         await tab.evaluate(() => window.events),

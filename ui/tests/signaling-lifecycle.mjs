@@ -8,10 +8,17 @@ import { resolve, extname } from "node:path";
 
 import { chromium } from "@playwright/test";
 
-const dist = resolve(process.argv[2] || "../static");
+// This suite validates the original device's WebRTC signaling, not RouterKVM's
+// WSS/JPEG transport. Allow both artifacts to be tested without replacing either.
+const dist = resolve(process.argv[2] || process.env.JETKVM_STOCK_UI_DIR || "../static");
 await access(resolve(dist, "index.html")).catch(() => {
   throw new Error(`no built UI in ${dist}: run npm run build:device first`);
 });
+if ((await readFile(resolve(dist, "index.html"), "utf8")).includes("<title>RouterKVM</title>")) {
+  throw new Error(
+    "signaling-lifecycle requires the stock device UI: build with VITE_ROUTERKVM_VIEW_ONLY=0 and set JETKVM_STOCK_UI_DIR to its output directory",
+  );
+}
 const mime = {
   ".js": "text/javascript",
   ".css": "text/css",

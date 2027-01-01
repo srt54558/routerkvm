@@ -4,11 +4,13 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { rolldown } from "rolldown";
 
+import { stockDeviceDefine } from "./helpers/stock-device-env.mjs";
+
 const src = fileURLToPath(new URL("../src/", import.meta.url));
 const entry = fileURLToPath(new URL("./infobar-lock-toggles-entry.ts", import.meta.url));
 const bundle = await rolldown({
   input: entry,
-  transform: { define: { "process.env.NODE_ENV": '"production"' } },
+  transform: { define: stockDeviceDefine },
   plugins: [
     {
       name: "infobar-test-env",
