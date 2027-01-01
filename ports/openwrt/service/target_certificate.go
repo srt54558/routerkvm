@@ -79,6 +79,15 @@ func (s *targetCertificates) certificate(slot string, ip netip.Addr, now time.Ti
 		}
 		if len(prior) > 0 {
 			if cert, e := parseTargetCertificate(prior, ip, now); e == nil {
+				// Make this the current pin before caching the old one.
+				// If power is lost between the atomic writes the restored
+				// identity is already present in both files.
+				if e := s.storePrivateCertificate(file, prior); e != nil {
+					return targetCertificate{}, e
+				}
+				if e := s.storePrivateCertificate(file+".previous", current); e != nil {
+					return targetCertificate{}, e
+				}
 				return cert, nil
 			}
 			if _, e := parseTargetCertificate(prior, netip.Addr{}, now); e != nil {

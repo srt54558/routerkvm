@@ -46,6 +46,13 @@ func TestTargetCertificatePersistenceAndLeaseChange(t *testing.T) {
 	if err != nil || !bytes.Equal(restored.pem, first.pem) {
 		t.Fatalf("address rollback changed approved certificate: %v", err)
 	}
+	if _, err = a.certificate("default", netip.MustParseAddr("10.20.10.24"), now); err != nil {
+		t.Fatal(err)
+	}
+	restored, err = (&targetCertificates{dir: dir}).certificate("default", ip, now)
+	if err != nil || !bytes.Equal(restored.pem, first.pem) {
+		t.Fatalf("second address rollback changed approved certificate: %v", err)
+	}
 	if _, err := a.certificate("../escape", ip, now); err == nil {
 		t.Fatal("invalid slot accepted")
 	}
