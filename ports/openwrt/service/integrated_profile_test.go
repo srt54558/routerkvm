@@ -8,6 +8,7 @@ import (
 	kvm "github.com/jetkvm/kvm"
 	"net"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -75,13 +76,16 @@ func TestIntegratedSlotScopedScreenshotAndRecovery(t *testing.T) {
 		}
 	}()
 	get := func(slot, monitor string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("GET", "https://"+testhost+"/api/screenshot", nil)
+		ip := netip.MustParseAddr("10.20.10.22")
+		if slot == "default" {
+			ip = netip.MustParseAddr("10.20.10.21")
+		}
+		r := httptest.NewRequest("GET", "https://"+ip.String()+"/api/screenshot", nil)
 		r.RemoteAddr = "10.20.10.44:12345"
 		r.Header.Set("Authorization", "Bearer "+secret)
-		r.Header.Set("X-RouterKVM-Target", slot)
 		r.Header.Set("X-RouterKVM-Monitor", monitor)
 		w := httptest.NewRecorder()
-		f.a.serveEndpoint(w, r, false)
+		f.a.serveTarget(w, r, slot, ip)
 		return w
 	}
 	if w := get("default", "primary"); w.Code == 200 {

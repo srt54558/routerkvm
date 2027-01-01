@@ -4,6 +4,7 @@ package service
 
 import (
 	"crypto/tls"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -70,7 +71,7 @@ func TestDedicatedTargetScopeAndDirectoryRecovery(t *testing.T) {
 	if w := do("POST", "/routerkvm/targets", `{"version":1,"revision":1,"profiles":[{"id":"default","name":"Nope","monitors":[]}]}`, true); w.Code != 403 {
 		t.Fatal("cross-slot registry write", w.Code, w.Body.String())
 	}
-	for _, path := range []string{"/flint/status?slot=default&monitor=primary", "/flint/status?slot=other&monitor=unknown", "/api/rpc", "/routerkvm/integrations/wake?target=default"} {
+	for _, path := range []string{"/flint/status?slot=default&monitor=primary", "/flint/status?slot=other&monitor=unknown", "/routerkvm/integrations/wake?target=default"} {
 		if w := do("GET", path, "", true); w.Code != 403 {
 			t.Errorf("%s: %d", path, w.Code)
 		}
@@ -104,6 +105,24 @@ func TestDedicatedTargetScopeAndDirectoryRecovery(t *testing.T) {
 	if w := managementRequest(a, "GET", "/flint/status", "", "", "10.20.10.7", cookie); w.Code != 403 {
 		t.Fatal("manager must never become a console", w.Code, w.Body.String())
 	}
+	// Only owned profiles may come back from a successful save, not the
+	// unfiltered registry that was assembled internally for persistence.
+	pairing := a.targets.Snapshot()
+	pairing.Profiles = []targets.Profile{{ID: "other", Name: "Unpaired bench"}}
+	raw, err := json.Marshal(pairing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := do("POST", "/routerkvm/targets", string(raw), true); w.Code != 200 || strings.Contains(w.Body.String(), `"id":"default"`) || !strings.Contains(w.Body.String(), `"id":"other"`) {
+		t.Fatalf("scoped save response %d: %s", w.Code, w.Body.String())
+	}
+	if w := do("GET", "/settings/targets", "", true); w.Code != 200 {
+		t.Fatal("unpaired settings", w.Code)
+	}
+	if w := do("GET", "/routerkvm/network?slot=default", "", true); w.Code != 403 {
+		t.Fatal("network cross-slot query", w.Code)
+	}
+
 }
 
 func TestDirectoryTargetName(t *testing.T) {

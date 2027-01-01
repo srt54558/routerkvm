@@ -37,8 +37,8 @@ func targetLeaseMatches(r *http.Request, l *lease) bool {
 	return !ok || l.slot == t.slot
 }
 
-// Dedicated connections serve this computer's console and settings. Bearer
-// APIs stay unreachable, and registry changes cannot touch another slot.
+// Dedicated connections serve one computer. Slot identity comes from the
+// authenticated listener, never from a browser header or bearer token.
 func (a *app) serveTarget(w http.ResponseWriter, r *http.Request, slot string, ip netip.Addr) {
 	remote, err := netip.ParseAddrPort(r.RemoteAddr)
 	if r.TLS == nil || err != nil || !a.lan.Contains(remote.Addr()) {
@@ -60,7 +60,35 @@ func (a *app) serveTarget(w http.ResponseWriter, r *http.Request, slot string, i
 		http.Error(w, "Forbidden", 403)
 		return
 	}
+	isAPI := automationPath(r.URL.Path)
 	monitor := q.Get("monitor")
+	if isAPI {
+		// Native clients select monitors via one header, not browser query
+		// parameters. Keep the upstream screenshot endpoint query-free.
+		if r.URL.RawQuery != "" || r.URL.ForceQuery {
+			http.Error(w, "Unexpected API query", http.StatusBadRequest)
+			return
+		}
+		if r.URL.Path == "/api/screenshot" && r.Method != "GET" || r.URL.Path != "/api/screenshot" && r.Method != "POST" {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if selectors := r.Header.Values("X-RouterKVM-Target"); len(selectors) > 1 || len(selectors) == 1 && selectors[0] != slot {
+			http.Error(w, "Target does not match endpoint", http.StatusForbidden)
+			return
+		}
+		if selectors := r.Header.Values("X-RouterKVM-Monitor"); len(selectors) > 0 {
+			if len(selectors) != 1 || !slug.MatchString(selectors[0]) {
+				http.Error(w, "Invalid monitor", http.StatusBadRequest)
+				return
+			}
+			monitor = selectors[0]
+		}
+		if len(r.Header.Values("Authorization")) > 1 {
+			http.Error(w, "Expected one bearer credential", http.StatusBadRequest)
+			return
+		}
+	}
 	if monitor == "" {
 		monitor = "primary"
 		if len(profile.Monitors) > 0 {
@@ -73,7 +101,9 @@ func (a *app) serveTarget(w http.ResponseWriter, r *http.Request, slot string, i
 			}
 		}
 	}
-	monitorOK := slot == "default" && monitor == "primary" && len(profile.Monitors) == 0
+	// An unpaired slot can be configured at its own address. Capture/HID
+	// code still requires the actual selected monitor and adapter.
+	monitorOK := monitor == "primary" && len(profile.Monitors) == 0
 	for _, m := range profile.Monitors {
 		if m.ID == monitor {
 			monitorOK = true
@@ -127,17 +157,22 @@ func (a *app) serveTarget(w http.ResponseWriter, r *http.Request, slot string, i
 		j(w, 200, metadata)
 		return
 	}
-	allowed := dedicatedConsolePath(r.URL.Path)
+	allowed := isAPI || dedicatedConsolePath(r.URL.Path)
 	if !allowed {
 		http.Error(w, "Forbidden", 403)
 		return
 	}
-	q.Set("slot", slot)
-	q.Set("monitor", monitor)
 	r2 := r.Clone(context.WithValue(r.Context(), targetRequestKey{}, targetRequest{slot: slot, host: r.Host, ip: ip}))
-	u := *r.URL
-	u.RawQuery = q.Encode()
-	r2.URL = &u
+	if isAPI {
+		r2.Header.Set("X-RouterKVM-Target", slot)
+		r2.Header.Set("X-RouterKVM-Monitor", monitor)
+	} else {
+		q.Set("slot", slot)
+		q.Set("monitor", monitor)
+		u := *r.URL
+		u.RawQuery = q.Encode()
+		r2.URL = &u
+	}
 	a.serveEndpoint(w, r2, false)
 }
 
@@ -157,9 +192,10 @@ func (a *app) confineDedicatedRegistry(slot string, r *http.Request) error {
 		return io.ErrUnexpectedEOF
 	}
 	var in targets.State
-	if json.Unmarshal(body, &in) != nil || in.Version != 1 {
-		r.Body = io.NopCloser(bytes.NewReader(body))
-		return nil
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&in) != nil || dec.Decode(&struct{}{}) != io.EOF || in.Version != 1 {
+		return errDedicatedScope
 	}
 	for _, p := range in.Profiles {
 		if p.ID != slot && p.Replaces != slot {
@@ -199,7 +235,7 @@ func dedicatedConsolePath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/device", "/device/status", "/auth/login-local", "/auth/logout", "/auth/password-local", "/auth/local-password",
+	case "/routerkvm/network", "/device", "/device/status", "/auth/login-local", "/auth/logout", "/auth/password-local", "/auth/local-password",
 		"/flint/platform", "/flint/status", "/flint/open", "/flint/stop", "/flint/video.mjpeg", "/flint/screenshot.jpg",
 		"/flint/video.ws", "/flint/audio.ws", "/flint/replay", "/flint/capture-modes", "/flint/rpc", "/flint/display-name",
 		"/flint/diagnostics", "/flint/metrics", "/routerkvm/targets", "/routerkvm/usb-inventory",

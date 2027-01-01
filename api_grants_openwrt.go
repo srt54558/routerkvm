@@ -87,6 +87,20 @@ func (t *APIToken) permits(scope, slot string) bool {
 	}
 	return (slices.Contains(t.Scopes, scope) || slices.Contains(t.Scopes, "*")) && (slices.Contains(t.Slots, slot) || slices.Contains(t.Slots, "*"))
 }
+
+// Call-level capability checks still apply; this only decides whether a
+// credential belongs at this per-computer endpoint in the first place.
+func (t *APIToken) hasSlotGrant(slot string) bool {
+	if !slotPattern.MatchString(slot) {
+		return false
+	}
+	// The gate has already checked validPolicy. Legacy view-only tokens
+	// predate explicit slot lists and belong to the original default slot.
+	if len(t.Slots) == 0 {
+		return t.Role == APIRoleView && slot == "default"
+	}
+	return slices.Contains(t.Slots, slot) || slices.Contains(t.Slots, "*")
+}
 func grantDenied() *apiError {
 	return &apiError{Status: http.StatusForbidden, Code: apiErrForbidden, Message: "Not permitted for this action or target"}
 }
@@ -166,11 +180,11 @@ func (a OpenWrtReadAPI) dispatch(ctx context.Context, t *APIToken, slot, method 
 		}
 		addDetailedAudit(t.ID, loggedSlot, opname, status, source, scope)
 	}()
-	if !slotPattern.MatchString(slot) {
+	if !slotPattern.MatchString(slot) || (a.boundSlot != "" && slot != a.boundSlot) {
 		return nil, grantDenied()
 	}
 	if !ok {
-		if !t.permits("view", slot) || slot != "default" {
+		if !t.permits("view", slot) || (slot != "default" && a.boundSlot != slot) {
 			return nil, grantDenied()
 		}
 		return a.baseRPC(t, JSONRPCRequest{Method: method, Params: p})
@@ -415,7 +429,7 @@ func StrictArguments(p map[string]any, v any) error {
 
 func (a OpenWrtReadAPI) methods(t *APIToken, slot string) []string {
 	names := []string{}
-	if slot == "default" && t.permits("view", slot) {
+	if (slot == "default" || a.boundSlot == slot) && t.permits("view", slot) {
 		names = append(names, "getDeviceID", "getLocalVersion", "getDeviceCapabilities")
 		if a.VideoState != nil {
 			names = append(names, "getVideoState")

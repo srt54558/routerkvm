@@ -116,7 +116,10 @@ func (a *app) apiEligibleTarget(slot string) bool {
 	return len(p.Monitors) > 0
 }
 func (a *app) initReadAPI() {
-	s := kvm.OpenWrtReadAPI{Actions: a.automationActions(), TargetAvailable: a.apiEligibleTarget, SnapshotFor: a.apiSnapshot}
+	s := kvm.OpenWrtReadAPI{EndpointSlot: func(r *http.Request) (string, bool) {
+		t, ok := targetRequestFrom(r)
+		return t.slot, ok
+	}, Actions: a.automationActions(), TargetAvailable: a.apiEligibleTarget, SnapshotFor: a.apiSnapshot}
 	a.automation = s.Handler()
 }
 
@@ -131,7 +134,7 @@ func (a *app) readAutomation(w http.ResponseWriter, r *http.Request) bool {
 	if !automationPath(p) && p != "/diagnostics" && p != "/metrics" && p != "/flint/health" && p != "/flint/logs" {
 		return false
 	}
-	if r.TLS == nil || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "https://"+a.host) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+	if r.TLS == nil || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "https://"+a.requestHost(r)) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		http.Error(w, "Forbidden", 403)
 		return true
 	}

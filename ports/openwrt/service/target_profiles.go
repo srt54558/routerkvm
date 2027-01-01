@@ -262,7 +262,11 @@ func (a *app) targetHTTP(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	outcome = "saved"
-	j(w, 200, a.targets.Snapshot())
+	state := a.targets.Snapshot()
+	if t, ok := targetRequestFrom(r); ok {
+		state.Profiles = dedicatedOwnedProfiles(t.slot, state.Profiles)
+	}
+	j(w, 200, state)
 	return true
 }
 

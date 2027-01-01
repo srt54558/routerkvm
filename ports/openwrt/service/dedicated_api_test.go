@@ -1,0 +1,133 @@
+//go:build jetkvm_openwrt
+
+package service
+
+import (
+	"bytes"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"testing"
+
+	"github.com/jetkvm/kvm/ports/openwrt/targets"
+)
+
+// Loopback TLS + actual bearer/MCP stack. Only ingress' already-verified
+// listener identity and its peer address are substituted. Never uses the LAN.
+func TestDedicatedBearerRPCAndMCP(t *testing.T) {
+	f := newAutomationFixture(t)
+	id, token := f.authToken()
+	set := func(role string, scopes, slots []string) {
+		t.Helper()
+		if out := f.manage("setApiTokenPolicy", map[string]any{"id": id, "role": role, "scopes": scopes, "slots": slots, "password": "test-secret"}); out["error"] != nil {
+			t.Fatal(out["error"])
+		}
+	}
+	set("view", []string{"view"}, []string{"bench"})
+	st := f.a.targets.Snapshot()
+	st.Profiles = append(st.Profiles, targets.Profile{ID: "bench", Name: "Bench"})
+	if err := f.a.replaceTargets(st.Revision, st.Profiles); err != nil {
+		t.Fatal(err)
+	}
+	start := func(slot, ip string) *httptest.Server {
+		t.Helper()
+		addr := netip.MustParseAddr(ip)
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.TLS == nil {
+				t.Error("expected TLS")
+				return
+			}
+			r.RemoteAddr = "10.20.10.44:17890"
+			f.a.serveTarget(w, r, slot, addr)
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	bench := start("bench", "10.20.10.22")
+	first := start("default", "10.20.10.21")
+	send := func(s *httptest.Server, host, path, body string, headers http.Header) (int, string) {
+		t.Helper()
+		method := "POST"
+		if body == "" {
+			method = "GET"
+		}
+		req, e := http.NewRequest(method, s.URL+path, strings.NewReader(body))
+		if e != nil {
+			t.Fatal(e)
+		}
+		req.Host = host
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		for k, vs := range headers {
+			req.Header[k] = vs
+		}
+		res, e := s.Client().Do(req)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer res.Body.Close()
+		raw, e := io.ReadAll(res.Body)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return res.StatusCode, string(raw)
+	}
+	const rpc = "/api/rpc"
+	const mcp = "/api/mcp"
+	const host = "10.20.10.22"
+	list := `{"jsonrpc":"2.0","id":9,"method":"tools/list"}`
+	init := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"offline","version":"1"}}}`
+	if code, body := send(bench, host, rpc, viewRPC, nil); code != 200 || !strings.Contains(body, `"offline-device"`) {
+		t.Fatalf("RPC %d %q", code, body)
+	}
+	if code, body := send(bench, host, mcp, init, nil); code != 200 || !strings.Contains(body, `"serverInfo"`) {
+		t.Fatalf("MCP initialize %d %q", code, body)
+	}
+	if code, body := send(bench, host, mcp, list, nil); code != 200 || !strings.Contains(body, `"tools"`) || strings.Contains(body, `"name":"screenshot"`) {
+		t.Fatalf("unpaired discovery %d %q", code, body)
+	}
+	if code, _ := send(bench, host, "/api/screenshot", "", nil); code != 503 {
+		t.Fatalf("unpaired capture: %d", code)
+	}
+	if code, _ := send(first, "10.20.10.21", mcp, init, nil); code != 403 {
+		t.Fatalf("other slot initialize: %d", code)
+	}
+	for _, tc := range []struct {
+		path, body, host string
+		headers          http.Header
+		want             int
+	}{
+		{rpc, viewRPC, "invalid.test", nil, 403},
+		{rpc, viewRPC, host, http.Header{"Origin": {"https://evil.invalid"}}, 403},
+		{rpc, viewRPC, host, http.Header{"X-Routerkvm-Target": {"default"}}, 403},
+		{rpc, viewRPC, host, http.Header{"X-Routerkvm-Target": {"bench", "default"}}, 403},
+		{rpc, viewRPC, host, http.Header{"X-Routerkvm-Monitor": {"other"}}, 403},
+		{rpc, viewRPC, host, http.Header{"Authorization": {""}, "Cookie": {f.cookie.String()}}, 401},
+		{rpc, `{"jsonrpc":"2.0","id":1,"method":"getDeviceID","params":{"targetSlot":"default"}}`, host, nil, 403},
+		{"/api/screenshot?targetSlot=default", "", host, nil, 403},
+		{"/api/screenshot?slot=bench", "", host, nil, 400},
+	} {
+		if code, _ := send(bench, tc.host, tc.path, tc.body, tc.headers); code != tc.want {
+			t.Errorf("%s %s => %d, want %d", tc.path, tc.host, code, tc.want)
+		}
+	}
+	// Wildcard token still cannot make the dedicated target a management API.
+	set("admin", []string{"*"}, []string{"*"})
+	if code, body := send(bench, host, mcp, list, nil); code != 200 || strings.Contains(body, "home_integration_settings") {
+		t.Fatalf("global tools list %d %s", code, body)
+	}
+	if _, body := send(bench, host, rpc, `{"jsonrpc":"2.0","id":1,"method":"getHomeIntegrationSettings"}`, nil); !strings.Contains(body, `"error"`) {
+		t.Fatal("global method ran")
+	}
+	if _, body := send(bench, host, mcp, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_methods","arguments":{"targetSlot":"default"}}}`, nil); !strings.Contains(body, `"error"`) {
+		t.Fatal("cross-slot MCP list succeeded")
+	}
+	if x := f.manage("revokeApiToken", map[string]any{"id": id}); x["error"] != nil {
+		t.Fatal(x["error"])
+	}
+	if code, body := send(bench, host, mcp, init, nil); code != 401 || bytes.Contains([]byte(body), []byte(token)) {
+		t.Fatalf("revoked credential: %d", code)
+	}
+}
