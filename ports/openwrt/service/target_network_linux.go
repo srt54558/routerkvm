@@ -40,7 +40,7 @@ type targetRuntimeNetwork struct {
 }
 
 func (n *targetRuntimeNetwork) lease(slot string) (netip.Addr, error) {
-	return readTargetLease(filepath.Join(n.dir, slot+".lease"), 0, n.app.lan, n.mgmt)
+	return uniqueTargetLease(n.dir, slot, 0, n.app.lan, n.mgmt, n.app.targets.Snapshot())
 }
 func (n *targetRuntimeNetwork) configured(slot string) bool {
 	s := n.app.targets.Snapshot()

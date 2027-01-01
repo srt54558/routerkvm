@@ -5,8 +5,12 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"github.com/jetkvm/kvm/ports/openwrt/targets"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -63,5 +67,20 @@ func TestOwnerNetworkSettingsGuardAndRecovery(t *testing.T) {
 	reverted := call("POST", url, `{"action":"revert","expectedMode":"static","expectedStaticIP":"10.20.10.17"}`, origin, "", cookie)
 	if reverted.Code != 200 || json.Unmarshal(reverted.Body.Bytes(), &v) != nil || v.Mode != "dhcp" || v.Pending {
 		t.Fatal(reverted.Code, reverted.Body.String())
+	}
+}
+
+func TestDuplicatePublishedLeaseDisablesBothTargets(t *testing.T) {
+	dir := t.TempDir()
+	state := targets.State{Profiles: []targets.Profile{{ID: "a"}, {ID: "b"}}}
+	for _, id := range []string{"a", "b"} {
+		if e := os.WriteFile(filepath.Join(dir, id+".lease"), []byte("192.168.3.8\n"), 0644); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for _, id := range []string{"a", "b"} {
+		if _, e := uniqueTargetLease(dir, id, uint32(os.Getuid()), netip.MustParsePrefix("192.168.3.0/24"), netip.MustParseAddr("192.168.3.1"), state); e == nil {
+			t.Fatal("accepted duplicate", id)
+		}
 	}
 }

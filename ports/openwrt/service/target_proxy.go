@@ -6,10 +6,12 @@ import (
 	"bufio"
 	"encoding/binary"
 	"errors"
+	"github.com/jetkvm/kvm/ports/openwrt/targets"
 	"io"
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -91,4 +93,26 @@ func readTargetProxy(conn net.Conn, lan netip.Prefix, lease netip.Addr) (net.Con
 		return nil, err
 	}
 	return &targetProxyConn{Conn: conn, reader: r, remote: net.TCPAddrFromAddrPort(netip.AddrPortFrom(src, uint16(sport))), lease: lease, done: make(chan struct{})}, nil
+}
+
+// Reject both ends of a duplicate lease instead of choosing whichever slot
+// happens to be visited first. The same guard protects TLS and HTTP traffic.
+func uniqueTargetLease(dir, slot string, owner uint32, lan netip.Prefix, management netip.Addr, state targets.State) (netip.Addr, error) {
+	if !targets.ValidID(slot) {
+		return netip.Addr{}, errors.New("invalid target")
+	}
+	ip, e := readTargetLease(filepath.Join(dir, slot+".lease"), owner, lan, management)
+	if e != nil {
+		return netip.Addr{}, e
+	}
+	for _, pr := range state.Profiles {
+		if pr.Temporary || pr.ID == slot || state.Suspended(pr.ID) || !targets.ValidID(pr.ID) {
+			continue
+		}
+		other, e := readTargetLease(filepath.Join(dir, pr.ID+".lease"), owner, lan, management)
+		if e == nil && ip == other {
+			return netip.Addr{}, errors.New("ambiguous target lease")
+		}
+	}
+	return ip, nil
 }
