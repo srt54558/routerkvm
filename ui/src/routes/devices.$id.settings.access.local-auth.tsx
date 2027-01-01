@@ -36,7 +36,7 @@ export default function SettingsAccessLocalAuthRoute() {
   </>;
 }
 
-function LocalAuthFlow({ onClose }: Readonly<{ onClose: () => void }>) {
+export function LocalAuthFlow({ onClose }: Readonly<{ onClose: () => void }>) {
   const { modalView, setModalView } = useLocalAuthModalStore();
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);

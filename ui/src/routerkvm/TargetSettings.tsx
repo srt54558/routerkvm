@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 
 import notifications from "@/notifications";
 import { Button, LinkButton } from "@components/Button";
-import { ConfirmDialog } from "@components/ConfirmDialog";
 import { InlineError } from "@components/InlineError";
 import InputField from "@components/InputField";
 import { Select } from "@components/Select";
@@ -12,66 +11,22 @@ import { SettingsPanels } from "@components/SettingsPanels";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
 
+import ConsoleAddress from "./ConsoleAddress";
+import Pair from "./Pair";
 import {
   type Target,
   type Candidate,
-  type Binding,
   type Registry,
   key,
-  description,
   read,
   viewUrl,
   endpoint,
 } from "./target-model";
 import { currentTarget } from "./target-selection";
-import { Fleet, AddressPlan } from "./TargetPreviews";
+import { Fleet } from "./TargetPreviews";
 import { TargetRecovery } from "./TargetRecovery";
 import { useRouterKVMTransport } from "./transport";
 import { announceTargetSave, useTargetChoices } from "./useTargetChoices";
-function Pair({
-  kind,
-  value,
-  inventory,
-  onChange,
-  label,
-}: {
-  kind: string;
-  value?: Binding;
-  inventory: Candidate[];
-  onChange: (value?: Binding) => void;
-  label: string;
-}) {
-  const choices = inventory.filter(x => x.kind === kind);
-  return (
-    <Select
-      size="SM"
-      aria-label={label}
-      value={key(value)}
-      options={[
-        { value: "", label: "Not paired" },
-        ...(value && !choices.some(x => key(x) === key(value))
-          ? [{ value: key(value), label: "Disconnected · " + description(value) }]
-          : []),
-        ...choices.map(x => ({ value: key(x), label: description(x) })),
-      ]}
-      onChange={choice => {
-        const b = choices.find(x => key(x) === choice);
-        onChange(
-          b
-            ? {
-                controller: b.controller,
-                path: b.path,
-                interface: b.interface,
-                vidpid: b.vidpid,
-                serial: b.serial,
-              }
-            : undefined,
-        );
-      }}
-    />
-  );
-}
-
 export default function TargetSettings() {
   const paused = useRouterKVMTransport(s => s.paused);
   const [registry, setRegistry] = useState<Registry | null>(null),
@@ -79,9 +34,7 @@ export default function TargetSettings() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [focus, select] = useState(() => currentTarget().slot),
-    [dirty, mark] = useState(false),
-    [remove, askRemove] = useState(false),
-    [dedicated, setDedicated] = useState(false);
+    [dirty, mark] = useState(false);
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
       const [r, i] = await Promise.all([
@@ -100,12 +53,6 @@ export default function TargetSettings() {
   useEffect(() => {
     const c = new AbortController();
     void load(c.signal);
-    void fetch("/flint/platform", { cache: "no-store", signal: c.signal })
-      .then(r => (r.ok ? r.json() : null))
-      .then(p => {
-        if (!c.signal.aborted && typeof p?.dedicatedTarget === "string") setDedicated(true);
-      })
-      .catch(() => {});
     return () => c.abort();
   }, [load]);
   const p = registry?.profiles.find(x => x.id === focus) ?? registry?.profiles[0];
@@ -118,25 +65,6 @@ export default function TargetSettings() {
     if (!t.hid || t.monitors.length !== 1 || t.monitors[0].id !== "primary")
       t = { ...t, singleScreenPointer: false };
     update({ ...registry, profiles: registry.profiles.map(x => (x.id === t.id ? t : x)) });
-  }
-  function add(temp: boolean, template?: Target) {
-    if (!registry) return;
-    const id = (temp ? "temp-" : "host-") + crypto.randomUUID().slice(0, 8);
-    update({
-      ...registry,
-      profiles: [
-        ...registry.profiles,
-        {
-          id,
-          name: template ? "Guest on " + template.name : temp ? "Temporary target" : "New target",
-          temporary: temp,
-          replaces: template?.id,
-          monitors: template?.monitors.map(x => ({ ...x })) ?? [],
-          hid: template?.hid,
-        },
-      ],
-    });
-    select(id);
   }
   async function save() {
     setBusy(true);
@@ -217,59 +145,20 @@ export default function TargetSettings() {
                         />
                       </SettingsItem>
                     </SettingsSection>
-                    <SettingsSection title="Manage profiles">
-                      {!dedicated && (
+                    <SettingsSection title="Manage consoles">
                       <SettingsItem
-                        title="New target"
-                        description="Create a saved profile or a temporary one for this session."
-                        action={
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              size="SM"
-                              theme="light"
-                              text="Add target"
-                              onClick={() => add(false)}
-                            />
-                            <Button
-                              size="SM"
-                              theme="light"
-                              text="Temporary target"
-                              onClick={() => add(true)}
-                            />
-                          </div>
-                        }
+                        title="Add or change a computer"
+                        description="To connect a replacement computer, edit this KVM’s USB pairing. Add other KVMs in the management directory."
                       />
-                      )}
-                      {!p.temporary && !registry.profiles.some(t => t.replaces === p.id) && (
-                        <SettingsItem
-                          title="Use these ports temporarily"
-                          description="Park the current profile while another computer uses its ports."
-                          action={
-                            <Button
-                              size="SM"
-                              theme="light"
-                              text="Create temporary replacement"
-                              onClick={() => add(true, p)}
-                            />
-                          }
-                        />
-                      )}
-                      {p.id !== "default" && (
-                        <SettingsItem
-                          title="Remove target"
-                          description="The default target cannot be removed."
-                          action={
-                            <Button
-                              size="SM"
-                              theme="danger"
-                              text="Remove target"
-                              onClick={() => askRemove(true)}
-                            />
-                          }
-                        />
-                      )}
                     </SettingsSection>
                   </>
+                ),
+              },
+              {
+                id: "network",
+                label: "Network",
+                content: (
+                  <ConsoleAddress key={p.id + ":" + registry.revision} slot={p.replaces || p.id} />
                 ),
               },
               {
@@ -422,7 +311,6 @@ export default function TargetSettings() {
                 content: (
                   <>
                     <Fleet registry={registry} />
-                    <AddressPlan />
                   </>
                 ),
               },
@@ -445,19 +333,6 @@ export default function TargetSettings() {
               onClick={() => void load()}
             />
           </div>
-          <ConfirmDialog
-            open={remove}
-            onClose={() => askRemove(false)}
-            title={"Remove " + p.name + "?"}
-            description="This removes the target from your pending changes. Save profiles to apply."
-            variant="danger"
-            confirmText="Remove target"
-            onConfirm={() => {
-              update({ ...registry, profiles: registry.profiles.filter(x => x.id !== p.id) });
-              select("default");
-              askRemove(false);
-            }}
-          />
         </>
       ) : (
         !error && (

@@ -66,8 +66,10 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
       if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
         if (await navigateDedicated()) return null;
         const profile = await api.GET("/flint/platform");
-        if (profile.ok && (await profile.json()).onboarding)
-          return redirect("/settings/access/local-auth?first=1");
+        if (profile.ok) {
+          const metadata = await profile.json();
+          if (!metadata.directoryMode && metadata.onboarding) return redirect("/settings/access/local-auth?first=1");
+        }
       }
       return redirect("/");
     } else if (response.status === 429) {

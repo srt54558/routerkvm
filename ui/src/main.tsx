@@ -342,8 +342,8 @@ const devRoutes: RouteObject[] = import.meta.env.DEV
   : [];
 
 function RouterKVMHome() {
-  const data = useLoaderData() as { directoryMode?: boolean } | null;
-  return data?.directoryMode ? <TargetDirectory /> : <DeviceRoute />;
+  const data = useLoaderData() as { directoryMode?: boolean; onboarding?: boolean } | null;
+  return data?.directoryMode ? <TargetDirectory onboarding={data.onboarding} /> : <DeviceRoute />;
 }
 
 if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
@@ -364,7 +364,11 @@ if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
           element: <RouterKVMHome />,
           loader: async (args, context) => {
             const profile = await api.GET("/flint/platform");
-            if (profile.ok && (await profile.json()).directoryMode) return { directoryMode: true };
+            if (profile.status === 401) return redirect(await localLoginPath(profile));
+            if (!profile.ok) throw new Response("Cannot determine the console address.", {status:profile.status});
+            const metadata = await profile.json();
+            if (metadata.directoryMode) return { directoryMode: true, onboarding: !!metadata.onboarding };
+            if (!metadata.dedicatedTarget) throw new Response("This address is not assigned to a KVM.", {status:503});
             return (await DeviceRoute.loader!(args, context)) ?? { authMode: null };
           },
           children: [
