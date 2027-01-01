@@ -59,7 +59,7 @@ func audience(r *http.Request) (slot, device, transport string) {
 	return
 }
 func expired(s *browserSession, now time.Time) bool {
-	return now.Sub(s.Created) >= time.Duration(authTokenMaxAge)*time.Second || now.Sub(s.LastActive) >= time.Duration(config.LocalAuthIdleMinutes)*time.Minute
+	return now.Sub(s.Created) >= time.Duration(authTokenMaxAge)*time.Second || (config.LocalAuthIdleMinutes > 0 && now.Sub(s.LastActive) >= time.Duration(config.LocalAuthIdleMinutes)*time.Minute)
 }
 func collectSessions(now time.Time) {
 	for key, s := range sessions {
@@ -80,7 +80,7 @@ func newBrowserSession(r *http.Request, role, access string) (string, error) {
 	}
 	now := time.Now()
 	collectSessions(now)
-	if len(sessions) >= 128 {
+	if (slot != "" && len(sessions) >= 112) || len(sessions) >= 128 {
 		return "", errors.New("session limit; revoke idle sessions")
 	}
 	token, e := randomHex(32)
@@ -172,8 +172,8 @@ func validateDelegates(records []limitedCredential) error {
 	}
 	seen := map[string]bool{}
 	for _, d := range records {
-		_, e := bcrypt.Cost([]byte(d.Verifier))
-		if _, e2 := uuid.Parse(d.ID); e != nil || e2 != nil || seen[d.ID] || len(d.Verifier) != 60 || !validDisplayName(d.Name) || d.Slot == "" || len(d.Slot) > 32 || d.DeviceID == "" || (d.Role != "view" && d.Role != "control") {
+		cost, e := bcrypt.Cost([]byte(d.Verifier))
+		if _, e2 := uuid.Parse(d.ID); e != nil || cost < bcrypt.MinCost || cost > 14 || e2 != nil || seen[d.ID] || len(d.Verifier) != 60 || !validDisplayName(d.Name) || d.Slot == "" || len(d.Slot) > 32 || d.DeviceID == "" || (d.Role != "view" && d.Role != "control") {
 			return errors.New("invalid target credential")
 		}
 		seen[d.ID] = true

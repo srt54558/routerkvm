@@ -3,8 +3,10 @@
 package service
 
 import (
-	"encoding/json"
+	"crypto/rand"
+	"encoding/base64"
 	kvm "github.com/jetkvm/kvm"
+	"html/template"
 	"io"
 	"net/http"
 	"net/netip"
@@ -38,17 +40,18 @@ func (a *app) manageBrowserSessions(w http.ResponseWriter, r *http.Request, mana
 		http.Error(w, "Manager owner required", 403)
 		return true
 	}
-	var req struct {
-		Slot string `json:"slot"`
+	if r.Header.Get("Origin") != "https://"+a.host || r.Header.Get("Sec-Fetch-Dest") != "document" || r.Header.Get("Sec-Fetch-Mode") != "navigate" || r.URL.RawQuery != "" || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+		http.Error(w, "Open from the manager directory", 403)
+		return true
 	}
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
-	d.DisallowUnknownFields()
-	if d.Decode(&req) != nil || d.Decode(&struct{}{}) != io.EOF || !slug.MatchString(req.Slot) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	if r.ParseForm() != nil || len(r.PostForm) != 1 || len(r.PostForm["slot"]) != 1 || !slug.MatchString(r.PostForm.Get("slot")) {
 		http.Error(w, "Invalid target", 400)
 		return true
 	}
+	slot := r.PostForm.Get("slot")
 	for _, t := range a.directoryEntries() {
-		if t.Slot != req.Slot || t.Fingerprint == "" {
+		if t.Slot != slot || t.Fingerprint == "" {
 			continue
 		}
 		ip, e := netip.ParseAddr(t.IP)
@@ -60,7 +63,18 @@ func (a *app) manageBrowserSessions(w http.ResponseWriter, r *http.Request, mana
 			http.Error(w, "Unable to open console", 429)
 			return true
 		}
-		j(w, 200, map[string]string{"ticket": ticket, "action": "https://" + ip.String() + "/auth/accept-handoff"})
+		dest := "https://" + ip.String()
+		var n [24]byte
+		if _, e := rand.Read(n[:]); e != nil {
+			http.Error(w, "Unable to open console", 503)
+			return true
+		}
+		nonce := base64.RawStdEncoding.EncodeToString(n[:])
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; base-uri 'none'; frame-ancestors 'none'; form-action "+dest)
+		_ = handoffDocument.Execute(w, struct{ Action, Ticket, Nonce string }{dest + "/auth/accept-handoff", ticket, nonce})
 		return true
 	}
 	http.Error(w, "Target unavailable", 409)
@@ -90,3 +104,5 @@ func (a *app) acceptBrowserHandoff(w http.ResponseWriter, r *http.Request, manag
 	_, _ = io.WriteString(w, "<!doctype html><meta charset=utf-8><title>Open console</title><meta http-equiv=refresh content='0;url=/'><a href='/'>Open console</a>")
 	return true
 }
+
+var handoffDocument = template.Must(template.New("open").Parse(`<!doctype html><meta charset="utf-8"><title>Open console</title><form method="post" action="{{.Action}}"><input type="hidden" name="ticket" value="{{.Ticket}}"><button type="submit">Continue to console</button></form><script nonce="{{.Nonce}}">document.forms[0].submit()</script>`))

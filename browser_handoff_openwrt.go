@@ -91,8 +91,7 @@ func (c *OpenWrtConsole) ConsumeHandoff(w http.ResponseWriter, r *http.Request, 
 	if e != nil {
 		return false
 	}
-	// Lax applied only to the initial one-use exchange so the following top-level
-	// GET redirect receives this origin's new cookie. Normal logins remain Strict.
+	// Issue exactly the same host-only Strict cookie as direct sign-in.
 	http.SetCookie(w, &http.Cookie{Name: localAuthCookieName(r), Value: token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: authTokenMaxAge})
 	addAudit("manager", slot, "openConsole", "ok")
 	return true
