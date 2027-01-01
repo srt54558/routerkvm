@@ -7,7 +7,7 @@ fs.mkdirSync(out,{recursive:true});
 async function check(browser,width,before=false){
  const base=before?process.env.ROUTERKVM_BEFORE_STATIC:path.join(root,"static");if(!base)return;
  const ctx=await browser.newContext({viewport:{width,height:width<600?844:900},colorScheme:"light",reducedMotion:"reduce"});
- const page=await ctx.newPage(), requests=[],errors=[];
+ let page=await ctx.newPage();const requests=[],errors=[];
  page.setDefaultTimeout(7500);page.on("pageerror",e=>errors.push(String(e)));
  const manager="https://manager.invalid",dedicated="https://console.invalid";
  const slot="host-workbench",name="Studio PC",accessId="fixture-access-id",sess="fixture-session";
@@ -25,6 +25,10 @@ async function check(browser,width,before=false){
   if(p==="/device")return json(r,{name:mgr?"Studio manager":name,authMode:"password"});
   if(p==="/flint/platform")return json(r,{platform:"openwrt",directoryMode:mgr,onboarding:false,name:mgr?"Studio manager":name,appVersion:"test-build",deviceId:"fixture-stable-id",capabilities:[],dedicatedTarget:mgr?"":slot,dedicatedMonitor:mgr?"":"primary",managerURL:manager,principal:{role:mgr?"owner":role,slot:mgr?"":slot,sessionId:sess}});
   if(mgr&&p==="/routerkvm/consoles")return json(r,[target]);
+  if(!mgr&&p==="/routerkvm/integrations/presence"&&role==="owner"){
+    assert.equal(u.searchParams.get("target"),slot);
+    return json(r,{configured:false,state:"unknown"});
+  }
   if(mgr&&p==="/routerkvm/sessions")return json(r,{sessions:[{sessionId:sess,role:"owner",host:"manager.invalid",slot:"",current:true}]});
   if(mgr&&p==="/routerkvm/target-access"){
    if(q.method()==="POST"){const body=q.postDataJSON();assert.equal(body.slot,slot);assert.equal(body.role,"view");assert.equal(body.action,"create");creds=[{name:body.name,slot,accessId,role:"view"}];return json(r,{accessId});}
@@ -43,8 +47,8 @@ async function check(browser,width,before=false){
  try{
   await page.goto(manager);await button("Manage "+name).waitFor();await shot("directory");if(before)return;
   await button("Manage "+name).click();await page.getByText("SHA-256",{exact:true}).waitFor();const form=page.locator('form[action="/routerkvm/open-console"]');
-  assert.equal(await form.getAttribute("method"),"post");assert.equal(await form.getAttribute("rel"),"noopener");assert.equal(await form.locator('[name=slot]').inputValue(),slot);
-  assert.equal(await page.getByRole("link",{name:"Open directly"}).getAttribute("href"),"https://"+ip+"/");
+  assert.equal(await form.getAttribute("method"),"post");assert.equal(await form.getAttribute("target"),null);assert.equal(await form.locator('[name=slot]').inputValue(),slot);
+  const manual=page.getByRole("link",{name:"Open directly in a new tab"});assert.equal(await manual.getAttribute("href"),"https://"+ip+"/");assert.equal(await manual.getAttribute("rel"),"noopener noreferrer");
   await page.getByRole("link",{name:"Manager settings"}).click();
   await page.locator('a[href="/manager/security"]:visible').first().click();await button("Grant access").click();
   await page.getByLabel("Access label").fill("Bench viewer");await page.getByLabel("Separate console password").fill("SyntheticPass123");await page.getByLabel("Current owner password").fill("SyntheticOwner123");
@@ -54,8 +58,11 @@ async function check(browser,width,before=false){
   await page.goto(dedicated+"/settings/general");await page.getByText("KVM ID",{exact:true}).waitFor();await shot("console");
   assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem("routerkvm-view-selection")).slot),slot);
   assert.equal(await page.getByRole("link",{name:"Open manager"}).getAttribute("href"),manager+"/manager");
-  role="view";await page.goto(dedicated+"/settings/general");await page.getByText("Console viewer",{exact:true}).waitFor();assert.equal(await page.getByText("Name, hardware & network",{exact:true}).count(),0);
+  // The guest is a new tab, not an already running owner's timer or media pipeline.
+  await page.close();page=await ctx.newPage();page.setDefaultTimeout(7500);page.on("pageerror",e=>errors.push(String(e)));
+  role="view";const viewStart=requests.length;await page.goto(dedicated+"/settings/general");await page.getByText("Console viewer",{exact:true}).waitFor();assert.equal(await page.getByText("Name, hardware & network",{exact:true}).count(),0);
   await page.goto(dedicated+"/settings/mqtt");await page.getByText("Console viewer",{exact:true}).waitFor();assert.equal(await page.getByText("Manager settings",{exact:true}).count(),0);
+  assert.deepEqual(requests.slice(viewStart).filter(([,,p])=>["/routerkvm/integrations/presence","/routerkvm/integrations/entities","/routerkvm/sessions","/routerkvm/target-access"].includes(p)),[]);
   assert.deepEqual(errors,[]);console.log("PASS",width,"manager directory, scoped handoff form, new grant, dedicated identity, viewer route boundary");
  }catch(e){console.error("Page:",page.url(),(await page.locator("body").innerText()).slice(0,600));throw e;}finally{await ctx.close();}
 }

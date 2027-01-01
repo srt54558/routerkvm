@@ -30,7 +30,7 @@ const setupKey = "routerkvm-continue-owner-setup";
 // URLs and storage. Direct HTTPS sign-in remains available without a handoff.
 function OpenSession({ target }: { target: Target }) {
   return (
-    <form action="/routerkvm/open-console" method="post" target="_blank" rel="noopener">
+    <form action="/routerkvm/open-console" method="post">
       <input type="hidden" name="slot" value={target.slot} />
       <Button
         size="SM"
@@ -38,7 +38,6 @@ function OpenSession({ target }: { target: Target }) {
         type="submit"
         text="Open signed in"
         aria-label={"Open signed in to " + target.name}
-        TrailingIcon={ArrowSquareOutIcon}
       />
     </form>
   );
@@ -177,6 +176,9 @@ export default function TargetDirectory({ onboarding = false }: { onboarding?: b
                         size="SM"
                         theme="light"
                         text="Open directly"
+                        target="_blank"
+                        aria-label="Open directly in a new tab"
+                        TrailingIcon={ArrowSquareOutIcon}
                         to={"https://" + selected.ip + "/"}
                       />
                     </div>
