@@ -127,6 +127,11 @@ kill "$supervisor"
 wait "$supervisor" || true
 code=$(request -b /tmp/mgmt.cookie -o /dev/null -w '%{http_code}' "$mgmt/flint/status")
 [ "$code" = 403 ] || { echo "FAIL management recovery HTTP $code (expected 403)"; exit 1; }
+request -sf -b /tmp/mgmt.cookie "$mgmt/routerkvm/consoles" > /tmp/recovery
+grep -q '"slot":"default"' /tmp/recovery && grep -q '"slot":"bench"' /tmp/recovery && ! grep -Eq '"ip":"[0-9]' /tmp/recovery || { echo 'FAIL pending-only recovery directory'; cat /tmp/recovery;exit 1; }
+code=$(request -b /tmp/mgmt.cookie -o /dev/null -w '%{http_code}' "$mgmt/flint/video.mjpeg")
+[ "$code" = 403 ] || { echo "FAIL authenticated combined media unexpectedly available: $code"; exit 1; }
+echo 'PASS authenticated recovery directory lists both unavailable targets without a media fallback'
 ip netns del client
 ip link del labclient 2>/dev/null || true
 [ -z "$(ip netns list)" ] || { echo 'FAIL leftover target namespace'; ip netns list; exit 1; }
