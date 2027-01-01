@@ -266,7 +266,7 @@ func (a *app) serveEndpoint(w http.ResponseWriter, r *http.Request, management b
 		}
 		return
 	}
-	if (r.Method == "GET" || r.Method == "HEAD") && consoleDocumentPath(p) {
+	if (r.Method == "GET" || r.Method == "HEAD") && (consoleDocumentPath(p) || (management && managerDocument(p))) {
 		http.ServeFile(w, r, filepath.Join(a.dir, "index.html"))
 		return
 	}

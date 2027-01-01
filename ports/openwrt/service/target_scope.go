@@ -242,14 +242,13 @@ func dedicatedConsolePath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/routerkvm/network", "/device", "/device/status", "/auth/login-local", "/auth/logout", "/auth/password-local", "/auth/local-password",
+	case "/routerkvm/network", "/device", "/device/status", "/auth/login-local", "/auth/logout", "/auth/accept-handoff",
 		"/flint/platform", "/flint/status", "/flint/open", "/flint/stop", "/flint/video.mjpeg", "/flint/screenshot.jpg",
-		"/flint/video.ws", "/flint/audio.ws", "/flint/replay", "/flint/capture-modes", "/flint/rpc", "/flint/display-name",
-		"/flint/diagnostics", "/flint/metrics", "/routerkvm/targets", "/routerkvm/usb-inventory",
+		"/flint/video.ws", "/flint/audio.ws", "/flint/replay", "/flint/capture-modes", "/flint/rpc",
+		"/routerkvm/target-audit", "/routerkvm/targets", "/routerkvm/usb-inventory",
 		"/routerkvm/hid/status", "/routerkvm/hid/control", "/routerkvm/hid/review", "/routerkvm/hid/adapters",
-		"/routerkvm/integrations/presence", "/routerkvm/integrations/wake", "/routerkvm/integrations/mqtt",
-		"/routerkvm/integrations/mqtt/test", "/routerkvm/integrations/pxe", "/routerkvm/integrations/alert",
-		"/routerkvm/updates":
+		"/routerkvm/integrations/presence", "/routerkvm/integrations/wake", "/routerkvm/integrations/entities",
+		"/routerkvm/integrations/pxe", "/routerkvm/integrations/alert":
 		return true
 	}
 	return false

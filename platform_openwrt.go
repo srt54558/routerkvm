@@ -235,6 +235,11 @@ func openWrtRPC(c *gin.Context) {
 		c.JSON(400, JSONRPCResponse{JSONRPC: "2.0", ID: r.ID, Error: gin.H{"code": -32600, "message": "Invalid request"}})
 		return
 	}
+	_, target := OpenWrtTargetFrom(c.Request.Context())
+	if !browserRPCOnSurface(r.Method, target) {
+		c.JSON(200, JSONRPCResponse{JSONRPC: "2.0", ID: r.ID, Error: gin.H{"code": -32601, "message": "Method unavailable on this surface"}})
+		return
+	}
 	var v any
 	if val, handled, err := openWrtTokenManagement(r.Method, r.Params); handled {
 		if err != nil {

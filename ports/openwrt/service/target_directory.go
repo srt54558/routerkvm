@@ -32,6 +32,20 @@ func (a *app) serveTargetDirectory(w http.ResponseWriter, r *http.Request) bool 
 		j(w, 200, metadata)
 		return true
 	}
+	if managerDocument(p) && (r.Method == "GET" || r.Method == "HEAD") {
+		if !a.authorized(r) {
+			http.Redirect(w, r, "/login-local", http.StatusSeeOther)
+			return true
+		}
+		return false // the shared SPA, with manager-only routes
+	}
+	if managerServicePath(p, r.Method) {
+		if !a.authorized(r) {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return true
+		}
+		return false // forward only to the named app handler, never media/HID
+	}
 	if ((p == "/login-local" || p == "/settings/targets" || p == "/settings/access/local-auth" || strings.HasPrefix(p, "/static/") || p == "/device/status" || p == "/device") && (r.Method == "GET" || r.Method == "HEAD")) ||
 		((p == "/auth/login-local" || p == "/auth/logout") && r.Method == "POST") ||
 		(p == "/auth/password-local" && r.Method == "PUT") {
