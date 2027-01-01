@@ -15,6 +15,8 @@ fi
 if [ ! -e "$base/config" ]; then
  "$base/bin/routerkvm" bootstrap
  "$base/bin/routerkvm" provision-new-auth
+ # Failure to verify capabilities leaves management-only mode.
+ "$base/bin/rk-target-provision-default" "$base/config" /sys /proc/config.gz || :
 fi
 test -f "$base/config/userdata/identity.json" || { echo "Existing RouterKVM identity needs recovery" >&2; exit 1; }
 /etc/init.d/routerkvm enable
