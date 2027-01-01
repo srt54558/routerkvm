@@ -129,7 +129,7 @@ func TestScopedBrowserSessionsTLS(t *testing.T) {
 	req(b, "GET", "/device", "", "", bc, 200)
 	_, grant := req(manager, "POST", "/routerkvm/target-access", `{"action":"create","slot":"a","name":"viewer","role":"view","newPassword":"test-view-access","password":"fixture-owner-passphrase"}`, manager.URL, m, 200)
 	access := grant["accessId"].(string)
-	vc := sign(a, access, "test-view-access", 200)
+	vc := sign(a, "Viewer", "test-view-access", 200)
 	sign(b, access, "test-view-access", 401)
 	sign(manager, access, "test-view-access", 401)
 	req(a, "GET", "/device", "", "", vc, 200)

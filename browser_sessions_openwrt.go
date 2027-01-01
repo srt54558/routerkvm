@@ -83,6 +83,17 @@ func newBrowserSession(r *http.Request, role, access string) (string, error) {
 	if (slot != "" && len(sessions) >= 112) || len(sessions) >= 128 {
 		return "", errors.New("session limit; revoke idle sessions")
 	}
+	if role != "owner" {
+		n := 0
+		for _, session := range sessions {
+			if session.AccessID == access {
+				n++
+			}
+		}
+		if n >= 8 {
+			return "", errors.New("target credential session limit")
+		}
+	}
 	token, e := randomHex(32)
 	if e != nil {
 		return "", e
@@ -189,7 +200,7 @@ func handleDelegatedLogin(c *gin.Context, r LoginRequest) bool {
 	// Unknown account follows bcrypt path too; target credential IDs are not secrets.
 	hash := config.HashedPassword
 	for i, d := range config.TargetAccess {
-		if d.ID == r.AccessID && d.Slot == slot && d.DeviceID == device {
+		if (d.ID == r.AccessID || strings.EqualFold(d.Name, r.AccessID)) && d.Slot == slot && d.DeviceID == device {
 			found = i
 			hash = d.Verifier
 			break
@@ -318,6 +329,20 @@ func (c *OpenWrtConsole) ManagerAuth(w http.ResponseWriter, r *http.Request, slo
 	id, exists := slotDevice(v.Slot)
 	if v.Action != "create" || !exists || id == "" || len(config.TargetAccess) >= 64 || !validDisplayName(v.Name) || (v.Role != "view" && v.Role != "control") || len(v.NewPassword) < MinPasswordLength || len(v.NewPassword) > MaxPasswordLength {
 		http.Error(w, "Invalid target credential", 400)
+		return
+	}
+	if bcrypt.CompareHashAndPassword([]byte(config.HashedPassword), []byte(v.NewPassword)) == nil {
+		http.Error(w, "Choose a password different from the manager password", 400)
+		return
+	}
+	for _, d := range config.TargetAccess {
+		if d.Slot == v.Slot && (strings.EqualFold(v.Name, d.Name) || strings.EqualFold(v.Name, d.ID)) {
+			http.Error(w, "Access name already in use for this KVM", 409)
+			return
+		}
+	}
+	if _, err := uuid.Parse(v.Name); err == nil {
+		http.Error(w, "Use a readable access name", 400)
 		return
 	}
 	hash, e := bcrypt.GenerateFromPassword([]byte(v.NewPassword), bcrypt.DefaultCost)
