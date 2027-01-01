@@ -129,6 +129,34 @@ func TestDedicatedBearerRPCAndMCP(t *testing.T) {
 	if code, body := send(bench, host, mcp, list, nil); code != 200 || strings.Contains(body, "home_integration_settings") {
 		t.Fatalf("global tools list %d %s", code, body)
 	}
+	// Only the explicitly selected monitor's options, no installation details.
+	const readEntities = `{"jsonrpc":"2.0","id":1,"method":"getTargetEntitySettings"}`
+	const readAudit = `{"jsonrpc":"2.0","id":2,"method":"getCommandAudit"}`
+	for _, tc := range []struct {
+		server       *httptest.Server
+		host, target string
+	}{{bench, host, "bench"}, {first, "10.20.10.21", "default"}} {
+		code, body := send(tc.server, tc.host, rpc, readEntities, nil)
+		if code != 200 || !strings.Contains(body, `"target":"`+tc.target+`"`) || !strings.Contains(body, `"monitor":"primary"`) || strings.Contains(body, `"username"`) || strings.Contains(body, `"password"`) || strings.Contains(body, `"base_topic"`) || strings.Contains(body, `"broker":`) {
+			t.Fatalf("scoped entities returned unexpected shape or target on %s (%d)", tc.target, code)
+		}
+	}
+	kvm.OpenWrtTargetAudit("console", "bench", "test.bench.only", "ok")
+	kvm.OpenWrtTargetAudit("console", "default", "test.other.only", "ok")
+	kvm.OpenWrtAudit("manager", "bench", "test.global.only", "ok")
+	if code, body := send(bench, host, rpc, readAudit, nil); code != 200 || !strings.Contains(body, "test.bench.only") || strings.Contains(body, "test.other.only") || strings.Contains(body, "test.global.only") {
+		t.Fatal("dedicated grant leaked global events or wrong target events")
+	}
+	if code, body := send(bench, host, mcp, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_target_entity_settings","arguments":{}}}`, nil); code != 200 || !strings.Contains(body, "brokerReady") {
+		t.Fatal("dedicated MCP could not read local entity settings", code)
+	}
+	set("view", []string{"view"}, []string{"bench"})
+	for _, body := range []string{readAudit, readEntities, `{"jsonrpc":"2.0","id":1,"method":"setTargetEntitySettings","params":{"features":{"camera":true}}}`} {
+		if code, _ := send(bench, host, rpc, body, nil); code != 403 {
+			t.Fatalf("view-only token accessed restricted settings (%d)", code)
+		}
+	}
+	set("admin", []string{"*"}, []string{"*"})
 	if _, body := send(bench, host, rpc, `{"jsonrpc":"2.0","id":1,"method":"getHomeIntegrationSettings"}`, nil); !strings.Contains(body, `"error"`) {
 		t.Fatal("global method ran")
 	}
