@@ -35,6 +35,34 @@ def reasons(rev):
     raise ValueError("RPC exclusions not found; audit the registry shape")
 
 
+# Surface ownership is not authorization. In particular, an installation policy
+# referenced from a console is not an installation credential. Fail on new
+# declared RPCs until ownership is reviewed instead of defaulting to "target".
+def ownership(name, feature, exclusion):
+    declared = {
+        "installation": "getLocalAuthSessionTimeout setLocalAuthSessionTimeout getApiAccess setApiAccessEnabled createApiToken revokeApiToken getDefaultLogLevel setDefaultLogLevel emitTestLog getVNCState setVNCEnabled setVNCPassword",
+        "target identity": "getDeviceID getDeviceCapabilities getTLSState",
+        "target (manager-owned legacy WoL list; prefer bound target wake)": "getWakeOnLanDevices setWakeOnLanDevices sendWOLMagicPacket",
+        "target (shared installed binary)": "getLocalVersion",
+        "target": "getKeyboardMacros setKeyboardMacros",
+        "monitor": "getVideoState",
+    }
+    if feature:
+        hits = [scope for scope, names in declared.items() if name in names.split()]
+        if len(hits) != 1:
+            raise ValueError("Classify declared method ownership: "+name)
+        return hits[0]
+    if exclusion.startswith(("Router lifecycle", "Cloud, VPN")):
+        return "policy-excluded stock method"
+    if exclusion.startswith(("Audio, camera", "Rockchip", "Virtual media")):
+        return "unsupported appliance method"
+    if exclusion.startswith("Target input"):
+        return "stock method not exposed; inspect bound target input alternatives"
+    if exclusion.startswith("App diagnostics"):
+        return "stock appliance diagnostics not exposed"
+    raise ValueError("Classify upstream method or exclusion: "+name)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", default="HEAD")
@@ -63,9 +91,10 @@ def main():
     print(f"Upstream: `{up}`. Target: `{target}`. Reproduce with `python3 ports/openwrt/compare-surfaces.py --target {target}`.\n")
     print("A declared browser method is not proof of a bearer RPC, MCP tool or working hardware. Empty parameters mean no declared named parameters, not unrestricted input. Exclusions below are the target's recorded classification at this revision and can be superseded by checklist work.\n")
     print(f"## Browser session RPC registry: {len(rows)} upstream names, {sum(bool(r[5]) for r in rows)} present in target manifest\n")
-    print("|Method|Upstream handler|Bearer role upstream|Parameters|Input flag|Target declaration or exclusion|\n|---|---|---|---|---|---|")
+    print("Ownership below describes the port's scope, not availability by every bearer or browser role. Browser-only features (OCR, zoom/minimap, display preferences and codec choice) are not JSON-RPC methods. Dedicated clients may inspect only their trusted target and chosen monitor; state-changing installation controls belong on the manager.\n")
+    print("|Method|Upstream handler|Bearer role upstream|Parameters|Input flag|Ownership / boundary|Target declaration or exclusion|\n|---|---|---|---|---|---|---|")
     for n,h,r,p,i,f,why in sorted(rows):
-        print(f"|`{n}`|`{h}`|{r}|{p}|{i}|{('declared: '+f) if f else (why or 'UNCLASSIFIED: review')}|")
+        print(f"|`{n}`|`{h}`|{r}|{p}|{i}|{ownership(n,f,why)}|{('declared: '+f) if f else (why or 'UNCLASSIFIED: review')}|")
     print("\n## Upstream MCP tool contract\n\n|Tool|Required upstream role|Upstream implementation|\n|---|---|---|")
     for n,role,handler in re.findall(r'Name:\s*"([^"]+)",\s*Role:\s*APIRole(\w+),[^\n]*?Run:\s*(\w+)',blob(up,"api_mcp.go")):
         print(f"|`{n}`|{role}|`{handler}`|")
