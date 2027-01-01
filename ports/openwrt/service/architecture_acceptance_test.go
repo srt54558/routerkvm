@@ -43,6 +43,7 @@ func TestArchitectureThreeOrigins(t *testing.T) {
 	const first, second = "10.20.10.21", "10.20.10.22"
 	addresses := map[string]string{}
 	pins := x509.NewCertPool()
+	fingerprints := map[string]string{}
 	certs := targetCertificates{dir: filepath.Join(t.TempDir(), "certs")}
 	for _, ep := range []struct{ host, slot string }{{testhost, "manager"}, {first, "default"}, {second, "bench"}} {
 		h, slot := ep.host, ep.slot
@@ -52,6 +53,7 @@ func TestArchitectureThreeOrigins(t *testing.T) {
 			t.Fatal(e)
 		}
 		pins.AddCert(cert.pair.Leaf)
+		fingerprints[slot] = cert.fingerprint
 		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.RemoteAddr = "10.20.10.30:40000"
 			if slot == "manager" {
@@ -71,7 +73,7 @@ func TestArchitectureThreeOrigins(t *testing.T) {
 	}
 	if os.Getenv("ROUTERKVM_QA_BROWSER_HANDOFF") == "1" {
 		a.dedicated = &targetNetwork{entries: func() ([]targetDirectoryEntry, bool) {
-			return []targetDirectoryEntry{{Slot: "default", IP: first, Fingerprint: "first fixture"}, {Slot: "bench", IP: second, Fingerprint: "second fixture"}}, true
+			return []targetDirectoryEntry{{Slot: "default", IP: first, Fingerprint: fingerprints["default"]}, {Slot: "bench", IP: second, Fingerprint: fingerprints["bench"]}}, true
 		}}
 		m, err := json.Marshal(addresses)
 		if err != nil {
