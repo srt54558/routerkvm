@@ -1,6 +1,10 @@
 # RouterKVM — implementation checklist / roadmap
 Updated 2026-12-31. Baseline: Kristijan/T3's clean main 9257d31291b7d4f62e62f1d2d856dc33ea812839, upstream JetKVM d2d243fe2c07fdb148ef665ff4ed6e732a522f82. This is the source of truth for the new work. Earlier interrupted ea8da15 worktrees are reference only; never overwrite or merge wholesale. User reports working native browser-decoded video, improved quality/settings, OCR, screenshots, WoL. Verify rather than claiming those complete from report alone.
 
+## Manager / dedicated-console architecture (r11 development)
+
+Detailed 42-item plan, evidence matrix, release and rollback gates: [architecture-plan.md](architecture-plan.md). Operator model and private recovery: [ports/openwrt/ARCHITECTURE.md](ports/openwrt/ARCHITECTURE.md). Evidence here is scoped to an isolated branch and synthetic fixtures; it does not mark untested hardware features, production installation or live operator acceptance complete.
+
 ## Rules and evidence
 - [ ] R01 Preserve original JetKVM frontend/backend and real upstream protocol semantics wherever compatible; enumerate every upstream RPC/HTTP/MCP route, feature and settings control; mark shared/adapted/absent/hardware-blocked/policy-excluded, explain every deviation, restore feasible originals rather than surrogate functionality. Track exact upstream revision and changed source.
 - [ ] R02 Keep RouterKVM an independently removable signed native OpenWrt application. No stock firmware/kernel changes, router reboot, firewall/DNS/DHCP/network settings changes, or M6 modifications. Notify Kristijan before app-only install/update; only app service may restart. Network namespaces, virtual IP/MAC, PXE, actual power actions and new listeners require separate explicit approval before live changes. Do development/tests on Mac with isolated branches and fixtures.
