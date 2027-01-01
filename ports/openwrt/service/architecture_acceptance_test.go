@@ -29,7 +29,7 @@ import (
 // Manager uses its production dispatch; each console supplies the same fixed
 // listener-to-slot mapping as its trusted ingress. No USB or OS integration.
 func TestArchitectureThreeOrigins(t *testing.T) {
-	a := fixture(t)
+	a := fixtureWithUI(t, os.Getenv("ROUTERKVM_QA_SPA"))
 	st := a.targets.Snapshot()
 	for i := range st.Profiles {
 		if st.Profiles[i].ID == "default" {

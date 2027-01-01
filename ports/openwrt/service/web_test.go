@@ -22,7 +22,9 @@ import (
 
 const testhost = "10.20.10.1:9443"
 
-func fixture(t *testing.T) *app {
+func fixture(t *testing.T) *app { return fixtureWithUI(t, "") }
+
+func fixtureWithUI(t *testing.T, ui string) *app {
 	t.Helper()
 	d := t.TempDir()
 	if e := os.Chmod(d, 0700); e != nil {
@@ -36,7 +38,10 @@ func fixture(t *testing.T) *app {
 	if e = kvm.ProvisionOpenWrtIdentity(d+"/config.json", string(s), "test-install", "test"); e != nil {
 		t.Fatal(e)
 	}
-	a, e := newApp(newHub(d+"/socket"), d, testhost, "10.20.10.0/24", kvm.OpenWrtOptions{ConfigPath: d + "/config.json", PasswordHash: string(s), DeviceID: "test-install", Name: "test", SKU: "gl-be14000"})
+	if ui == "" {
+		ui = d
+	}
+	a, e := newApp(newHub(d+"/socket"), ui, testhost, "10.20.10.0/24", kvm.OpenWrtOptions{ConfigPath: d + "/config.json", PasswordHash: string(s), DeviceID: "test-install", Name: "test", SKU: "gl-be14000"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -56,6 +61,7 @@ func managementRequest(a *app, m, p, b, origin, ip string, cookie *http.Cookie) 
 	a.ServeHTTP(w, r)
 	return w
 }
+
 // req directly exercises component handlers on this synthetic fixture. Listener
 // policy is separately tested with managementRequest and serveTarget.
 func req(a *app, m, p, b, origin, ip string, cookie *http.Cookie) *httptest.ResponseRecorder {

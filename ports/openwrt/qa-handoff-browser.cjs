@@ -22,23 +22,35 @@ const timeout=12000; let phase='initializing'; const deadline=setTimeout(()=>{co
  if(engine==='chromium'&&process.env.ROUTERKVM_QA_CHROME)opts.executablePath=process.env.ROUTERKVM_QA_CHROME;
  const browser=await pw[engine].launch(opts);
  try{
- const ctx=await browser.newContext({ignoreHTTPSErrors:true}),page=await ctx.newPage(), tab=await ctx.newPage();
- page.setDefaultTimeout(timeout);tab.setDefaultTimeout(timeout);
- const stages=[];tab.on('response',resp=>{const p=new URL(resp.url());stages.push(p.origin+p.pathname+' '+resp.status())});
+ const ctx=await browser.newContext({ignoreHTTPSErrors:true}),page=await ctx.newPage(); let tab;
+ ctx.setDefaultTimeout(timeout);
+ const stages=[];page.on('pageerror',err=>console.error('UI error: '+err.message));ctx.on('response',resp=>{const u=new URL(resp.url());if(resp.status()>=400 && !u.pathname.startsWith('/static/'))console.error('HTTP '+resp.status()+' '+u.pathname)});ctx.on('response',resp=>{const p=new URL(resp.url());if(resp.request().isNavigationRequest())stages.push(p.origin+p.pathname+' '+resp.status())});
  await page.goto(manager+'/login-local');
- phase=engine+' login';const logged=await page.evaluate(async()=>{const r=await fetch('/auth/login-local',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:'test-secret'})});return r.status});
+ phase=engine+' login';let button;if(process.env.ROUTERKVM_QA_SPA){
+ await page.locator('input[name=password]').fill('test-secret');
+ await page.locator('button[type=submit]').click();
+ await page.getByRole('button',{name:'Manage Office'}).click();
+ button=page.getByRole('button',{name:'Open signed in to Office'});
+ }else{
+ const logged=await page.evaluate(async()=>{const r=await fetch('/auth/login-local',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:'test-secret'})});return r.status});
  if(logged!==200)throw Error('fixture login '+logged);
- phase=engine+' directory';await tab.goto(manager+'/');
+ phase=engine+' directory';await page.goto(manager+'/');
  // Use the real native navigation, no intercepted responses and no test
  // manipulation of Origin/Sec-Fetch/Referrer/CSP. Fixture HTML only.
- await tab.evaluate(()=>{const f=document.createElement('form');f.method='POST';f.action='/routerkvm/open-console';const v=document.createElement('input');v.name='slot';v.value='default';f.append(v);const b=document.createElement('button');b.type='submit';b.id='qa-open';b.textContent='Open console';f.append(b);document.body.append(f)});
- phase=engine+' form';await tab.locator('#qa-open').click();
+ await page.evaluate(()=>{const f=document.createElement('form');f.target='_blank';f.rel='noopener';f.method='POST';f.action='/routerkvm/open-console';const v=document.createElement('input');v.name='slot';v.value='default';f.append(v);const b=document.createElement('button');b.type='submit';b.id='qa-open';b.textContent='Open console';f.append(b);document.body.append(f)});
+ button=page.locator('#qa-open');}
+ phase=engine+' form';try {await button.waitFor({state:'visible'})}catch(err){console.error('Directory URL:'+new URL(page.url()).pathname+' Visible: '+(await page.locator('body').innerText()).slice(0,600));throw err}
+ [tab]=await Promise.all([ctx.waitForEvent('page'),button.click()]);
  try{await tab.waitForURL(u=>u.origin===primary&&u.pathname==='/',{timeout})}catch{throw Error('handoff did not land on primary: '+stages.join(' | '))}
  const metadata=async p=>await p.evaluate(async()=>{const r=await fetch('/flint/platform');if(!r.ok)return {code:r.status};const m=await r.json();return {code:r.status,id:m.deviceId,slot:m.dedicatedTarget,manager:m.directoryMode}});
  phase=engine+' metadata';const a=await metadata(tab),mgr=await metadata(page);
  if(a.code!==200||a.slot!=='default'||mgr.code!==200||!mgr.manager||a.id===mgr.id)throw Error('bad endpoint session state '+JSON.stringify([a,mgr]));
  if(!stages.includes(primary+'/auth/accept-handoff 200'))throw Error('no real handoff receipt');
- console.log('PASS '+engine+' manager form POST to cross-origin console, independent sessions, two origin metadata, no ticket in URL.');
+ if(process.env.ROUTERKVM_QA_SPA){
+ phase=engine+' manager settings';await page.getByRole('link',{name:'Manager settings'}).click();await page.waitForURL(/\/manager/);
+ phase=engine+' console settings';await tab.goto(primary+'/settings/general');await tab.getByText('KVM ID',{exact:true}).waitFor();await tab.getByText('Office',{exact:true}).first().waitFor();
+ }
+ console.log('PASS '+engine+' '+(process.env.ROUTERKVM_QA_SPA?'compiled SPA actual owner login, manager directory, two settings pages, ':'')+'native blank/noopener handoff and independent manager/console sessions.');
  await ctx.close();
  }finally{await browser.close()}
  }
