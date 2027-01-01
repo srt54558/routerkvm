@@ -172,6 +172,10 @@ func (a *app) serveEndpoint(w http.ResponseWriter, r *http.Request, management b
 		http.Error(w, "Forbidden", 403)
 		return
 	}
+	if r.URL.Path == "/routerkvm/network" {
+		a.serveAddressSettings(w, r)
+		return
+	}
 	if management && a.serveTargetDirectory(w, r) {
 		return
 	}

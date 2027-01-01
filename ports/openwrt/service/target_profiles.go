@@ -246,6 +246,12 @@ func (a *app) targetHTTP(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	for _, p := range in.Profiles {
+		if p.Temporary {
+			// A temporary identity has no dedicated address. Never accept a
+			// request that would park the only reachable computer.
+			http.Error(w, "Add a saved KVM for this computer or edit the existing pairing.", http.StatusConflict)
+			return true
+		}
 		if p.HID != nil && p.HID.Controller == "" {
 			http.Error(w, "Choose a bridge from confirmed USB inventory", 400)
 			return true

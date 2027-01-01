@@ -40,12 +40,19 @@ func targetLeaseMatches(r *http.Request, l *lease) bool {
 // Dedicated connections serve one computer. Slot identity comes from the
 // authenticated listener, never from a browser header or bearer token.
 func (a *app) serveTarget(w http.ResponseWriter, r *http.Request, slot string, ip netip.Addr) {
-	remote, err := netip.ParseAddrPort(r.RemoteAddr)
-	if r.TLS == nil || err != nil || !a.lan.Contains(remote.Addr()) {
+	if r.Host != ip.String() && r.Host != ip.String()+":443" {
 		http.Error(w, "Forbidden", 403)
 		return
 	}
-	if r.Host != ip.String() && r.Host != ip.String()+":443" {
+	a.serveBoundTarget(w, r, slot, ip)
+}
+
+// The production caller has matched the Host against the trusted destination IP
+// from this slot's ingress. Browser fixtures use their own verified loopback
+// listener with an ephemeral port and exercise the identical scoped handler.
+func (a *app) serveBoundTarget(w http.ResponseWriter, r *http.Request, slot string, ip netip.Addr) {
+	remote, err := netip.ParseAddrPort(r.RemoteAddr)
+	if r.TLS == nil || err != nil || !a.lan.Contains(remote.Addr()) {
 		http.Error(w, "Forbidden", 403)
 		return
 	}

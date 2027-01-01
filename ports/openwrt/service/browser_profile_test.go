@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -153,7 +154,13 @@ func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { a.serveEndpoint(w, r, false) })
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != srv.Listener.Addr().String() {
+			http.Error(w, "wrong fixture host", 403)
+			return
+		}
+		a.serveBoundTarget(w, r, "default", netip.MustParseAddr("127.0.0.1"))
+	})
 	srv.StartTLS()
 	defer srv.Close()
 	cert := filepath.Join(dir, "cert.pem")
