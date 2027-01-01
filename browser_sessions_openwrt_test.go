@@ -136,6 +136,21 @@ func TestScopedBrowserSessionsTLS(t *testing.T) {
 	req(a, "GET", "/routerkvm/sessions", "", "", vc, 403)
 	req(b, "GET", "/device", "", "", vc, 401)
 	req(a, "GET", "/routerkvm/hid/control", "", "", vc, 403)
+	// A second person with control on this KVM can use manual HID only, not owner settings.
+	_, cg := req(manager, "POST", "/routerkvm/target-access", `{"action":"create","slot":"a","name":"support","role":"control","newPassword":"test-control-access","password":"fixture-owner-passphrase"}`, manager.URL, m, 200)
+	cc := sign(a, "support", "test-control-access", 200)
+	r := httptest.NewRequest("GET", a.URL+"/routerkvm/hid/control", nil)
+	r.AddCookie(cc)
+	r = r.WithContext(WithOpenWrtTarget(r.Context(), TargetContext{Slot: "a", DeviceID: OpenWrtTargetID(GetDeviceID(), "a"), Host: r.Host}))
+	if !core.BrowserRequestAllowed(r) {
+		t.Fatal("bound manual controller blocked")
+	}
+	req(a, "GET", "/routerkvm/sessions", "", "", cc, 403)
+	req(b, "GET", "/device", "", "", cc, 401)
+	req(manager, "POST", "/routerkvm/target-access", `{"action":"revoke","accessId":"`+cg["accessId"].(string)+`","password":"fixture-owner-passphrase"}`, manager.URL, m, 200)
+	req(a, "GET", "/device", "", "", cc, 401)
+	req(manager, "POST", "/routerkvm/target-access", `{"action":"create","slot":"a","name":"VIEwer","role":"view","newPassword":"another-test-secret","password":"fixture-owner-passphrase"}`, manager.URL, m, 409)
+	req(manager, "POST", "/routerkvm/target-access", `{"action":"create","slot":"a","name":"test-duplicate","role":"view","newPassword":"fixture-owner-passphrase","password":"fixture-owner-passphrase"}`, manager.URL, m, 400)
 	_, sessions := req(manager, "GET", "/routerkvm/sessions", "", "", m, 200)
 	raw, _ := json.Marshal(sessions)
 	if strings.Contains(string(raw), vc.Value) || strings.Contains(string(raw), m.Value) {
