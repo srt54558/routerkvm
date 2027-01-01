@@ -139,9 +139,22 @@ func dialRFB(t *testing.T, addr, pass string, cert *x509.Certificate, ok bool) r
 		t.Fatal(e)
 	}
 	p.Conn = tc
+	// Greeting + VeNCrypt/TLS have already passed under the original 5s
+	// deadline. The server now evaluates an actual production-cost bcrypt
+	// verifier, which is CPU-intensive under -race on a loaded build host.
+	// Give just this auth exchange its own budget, not the capture/frame
+	// assertions, and record its duration to make stalls attributable.
+	authStarted := time.Now()
+	if e := tc.SetDeadline(authStarted.Add(15 * time.Second)); e != nil {
+		t.Fatal(e)
+	}
 	p.send(uint32(0), uint32(len(pass)))
 	p.write([]byte(pass))
 	v := binary.BigEndian.Uint32(p.read(4))
+	t.Logf("fixture TLS credential check (expect success=%t): %v", ok, time.Since(authStarted).Round(time.Millisecond))
+	if e := tc.SetDeadline(time.Now().Add(5 * time.Second)); e != nil {
+		t.Fatal(e)
+	}
 	if (v == 0) != ok {
 		t.Fatalf("auth expected success=%t status=%d", ok, v)
 	}
