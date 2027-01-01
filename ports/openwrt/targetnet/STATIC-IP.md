@@ -1,9 +1,9 @@
-# Static target IPv4 addresses
+# Changing a console address
 
-The optional `static_ips` object in `/opt/routerkvm/config/target-net.json` maps configured slot IDs to IPv4 addresses, for example:
+Use the console's **Settings → Targets & monitors → Network**, or its address settings in the router's management directory. Select **Automatic (DHCP)** if GL.iNet should choose or reserve the IP. Use the displayed KVM MAC for that reservation. The KVM name supplies the DHCP hostname, whereas the stable hardware address depends on the installation identity and immutable computer ID, not on its name or requested IP.
 
-```json
-{"enabled":true,"slots":["default"],"ports":[443],"static_ips":{"default":"10.20.10.14"}}
-```
+For **Manual**, use a free IPv4 in the management subnet outside the DHCP pool. Do not select the router, gateway, broadcast, network, or another computer's address. The supervisor tests for conflicting ARP replies before assigning a static address; this cannot detect a powered-off machine that uses the same address. Static addresses do not send a DHCP hostname or follow a router-side reservation.
 
-Choose an unused address within the configured management subnet and outside its DHCP pool. Addresses must be canonical IPv4, unique across configured slots, and cannot be the management address, a network or broadcast address, or a gateway visible in the host or slot routing table. An invalid plan fails closed. Gateway validation uses the routing tables available at validation time; it cannot detect an unlisted gateway or another host already using an address. Slots omitted from `static_ips` continue to use DHCP. Static slots use the same validated address publication and cleanup as DHCP slots, without running a DHCP client. Restart the target-network service after changing the file.
+After **Apply**, open the new console, verify the certificate against the authenticated manager, and confirm the new address. The previous address policy returns automatically after 120 seconds if not confirmed. You can also revert immediately from the directory. Reverting a DHCP setting restores DHCP, not a guarantee of its previous lease. No router DHCP leases or system configuration files are edited.
+
+Previously configured addresses in the r9 root-owned `target-net.json` are inherited without changing the existing file. New preferences are written by the app and validated again by the isolated networking supervisor. No manual JSON editing or service reboot is needed. The public manager address remains stable if any lease is unavailable.
