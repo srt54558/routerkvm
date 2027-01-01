@@ -24,8 +24,10 @@ const loader: LoaderFunction = async () => {
 
   const deviceRes = await api.GET(`${DEVICE_API}/device`);
   if (deviceRes.ok) {
-    if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" && (await navigateDedicated()))
-      return null;
+    if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
+      window.location.replace("/");
+      return res;
+    }
     return redirect("/");
   }
   if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
@@ -33,24 +35,6 @@ const loader: LoaderFunction = async () => {
   }
   return res;
 };
-
-// Dedicated addresses and the management directory are server-owned pages.
-// React Router's client redirect would otherwise keep the old SPA mounted.
-async function navigateDedicated(): Promise<boolean> {
-  const response = await api.GET("/flint/platform");
-  if (!response.ok) return false;
-  const profile = await response.json();
-  if (profile.directoryMode) return false;
-  if (typeof profile.dedicatedTarget === "string" && typeof profile.dedicatedMonitor === "string") {
-    const query = new URLSearchParams({
-      slot: profile.dedicatedTarget,
-      monitor: profile.dedicatedMonitor,
-    });
-    window.location.assign("/?" + query);
-    return true;
-  }
-  return false;
-}
 
 const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
   const formData = await request.formData();
@@ -65,13 +49,10 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
 
     if (response.ok) {
       if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
-        if (await navigateDedicated()) return null;
-        const profile = await api.GET("/flint/platform");
-        if (profile.ok) {
-          const metadata = await profile.json();
-          if (!metadata.directoryMode && metadata.onboarding)
-            return redirect("/settings/access/local-auth?first=1");
-        }
+        // The authenticated document supplies its own CSP and referrer policy.
+        // A SPA redirect would retain the public sign-in document's headers.
+        window.location.replace("/");
+        return null;
       }
       return redirect("/");
     } else if (response.status === 429) {
