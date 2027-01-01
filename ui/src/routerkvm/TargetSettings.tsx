@@ -80,7 +80,8 @@ export default function TargetSettings() {
     [error, setError] = useState(""),
     [focus, select] = useState(() => currentTarget().slot),
     [dirty, mark] = useState(false),
-    [remove, askRemove] = useState(false);
+    [remove, askRemove] = useState(false),
+    [dedicated, setDedicated] = useState(false);
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
       const [r, i] = await Promise.all([
@@ -99,6 +100,12 @@ export default function TargetSettings() {
   useEffect(() => {
     const c = new AbortController();
     void load(c.signal);
+    void fetch("/flint/platform", { cache: "no-store", signal: c.signal })
+      .then(r => (r.ok ? r.json() : null))
+      .then(p => {
+        if (!c.signal.aborted && typeof p?.dedicatedTarget === "string") setDedicated(true);
+      })
+      .catch(() => {});
     return () => c.abort();
   }, [load]);
   const p = registry?.profiles.find(x => x.id === focus) ?? registry?.profiles[0];
@@ -211,6 +218,7 @@ export default function TargetSettings() {
                       </SettingsItem>
                     </SettingsSection>
                     <SettingsSection title="Manage profiles">
+                      {!dedicated && (
                       <SettingsItem
                         title="New target"
                         description="Create a saved profile or a temporary one for this session."
@@ -231,6 +239,7 @@ export default function TargetSettings() {
                           </div>
                         }
                       />
+                      )}
                       {!p.temporary && !registry.profiles.some(t => t.replaces === p.id) && (
                         <SettingsItem
                           title="Use these ports temporarily"

@@ -48,13 +48,35 @@ func TestDedicatedTargetScopeAndDirectoryRecovery(t *testing.T) {
 	if w := do("GET", "/routerkvm/targets", "", true); w.Code != 200 || strings.Contains(w.Body.String(), `"id":"default"`) || !strings.Contains(w.Body.String(), `"id":"other"`) {
 		t.Fatal("registry", w.Code, w.Body.String())
 	}
-	for _, path := range []string{"/flint/status?slot=default&monitor=primary", "/flint/status?slot=other&monitor=unknown", "/api/rpc", "/routerkvm/integrations/wake?target=default", "/settings/targets"} {
+	for _, path := range []string{"/settings/access", "/settings/targets", "/settings/macros", "/settings/mqtt", "/settings/access/local-auth", "/settings/access/agents"} {
+		if w := do("GET", path, "", true); w.Code != 200 || !strings.Contains(w.Body.String(), "<script>") {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	if w := do("GET", "/routerkvm/usb-inventory", "", true); w.Code != 200 {
+		t.Fatal("usb inventory", w.Code, w.Body.String())
+	}
+	if w := do("GET", "/routerkvm/integrations/mqtt", "", true); w.Code == 403 || w.Code == 401 {
+		t.Fatal("mqtt", w.Code, w.Body.String())
+	}
+	for _, method := range []string{"getKeyboardMacros", "getApiAccess", "getSecondFactor", "getTLSState"} {
+		if w := do("POST", "/flint/rpc", `{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":{}}`, true); w.Code == 403 || strings.Contains(w.Body.String(), "Forbidden") || !strings.Contains(w.Header().Get("Content-Type"), "application/json") {
+			t.Errorf("%s: %d %s", method, w.Code, w.Body.String())
+		}
+	}
+	if w := do("PUT", "/auth/password-local", `{"oldPassword":"wrong-password","newPassword":"abcdefgh"}`, true); w.Code == 403 || !strings.Contains(w.Header().Get("Content-Type"), "application/json") {
+		t.Fatal("password", w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	if w := do("POST", "/routerkvm/targets", `{"version":1,"revision":1,"profiles":[{"id":"default","name":"Nope","monitors":[]}]}`, true); w.Code != 403 {
+		t.Fatal("cross-slot registry write", w.Code, w.Body.String())
+	}
+	for _, path := range []string{"/flint/status?slot=default&monitor=primary", "/flint/status?slot=other&monitor=unknown", "/api/rpc", "/routerkvm/integrations/wake?target=default"} {
 		if w := do("GET", path, "", true); w.Code != 403 {
 			t.Errorf("%s: %d", path, w.Code)
 		}
 	}
-	if w := do("POST", "/flint/rpc", `{"jsonrpc":"2.0","id":1,"method":"setVNCEnabled","params":{"enabled":true}}`, true); w.Code != 403 {
-		t.Fatal("global RPC", w.Code)
+	if w := do("POST", "/flint/rpc", `{"jsonrpc":"2.0","id":1,"method":"reboot","params":{}}`, true); w.Code != 200 || !strings.Contains(w.Body.String(), "-32601") {
+		t.Fatal("unsupported RPC", w.Code, w.Body.String())
 	}
 	if w := do("GET", "/flint/platform", "", true); w.Code != 200 || !strings.Contains(w.Body.String(), `"dedicatedTarget":"other"`) {
 		t.Fatal("platform", w.Code, w.Body.String())

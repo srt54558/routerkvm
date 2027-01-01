@@ -253,14 +253,11 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if (r.Method == "GET" || r.Method == "HEAD") && macroUIPath.MatchString(p) {
+	if (r.Method == "GET" || r.Method == "HEAD") && consoleDocumentPath(p) {
 		http.ServeFile(w, r, filepath.Join(a.dir, "index.html"))
 		return
 	}
 	switch p {
-	case "/", "/login-local", "/settings", "/settings/general", "/settings/targets", "/settings/mqtt", "/settings/video", "/settings/appearance", "/settings/access", "/settings/developer", "/settings/access/agents", "/settings/access/vnc", "/settings/access/local-auth":
-		http.ServeFile(w, r, filepath.Join(a.dir, "index.html"))
-		return
 	case "/flint/status", "/flint/video.mjpeg", "/flint/screenshot.jpg":
 		if !a.authorized(r) {
 			j(w, 401, map[string]string{"code": "session_expired"})
@@ -313,6 +310,21 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 var macroUIPath = regexp.MustCompile(`^/settings/macros(?:/add|/[A-Za-z0-9_-]{1,64}/edit)?$`)
+
+func consoleDocumentPath(p string) bool {
+	if macroUIPath.MatchString(p) {
+		return true
+	}
+	switch p {
+	case "/", "/login-local", "/settings", "/settings/general", "/settings/general/update", "/settings/general/reboot",
+		"/settings/targets", "/settings/mqtt", "/settings/video", "/settings/appearance", "/settings/access",
+		"/settings/developer", "/settings/developer/version", "/settings/input", "/settings/usb", "/settings/network",
+		"/settings/hardware", "/settings/os-services", "/settings/access/agents", "/settings/access/vnc",
+		"/settings/access/local-auth":
+		return true
+	}
+	return false
+}
 
 func (a *app) stream(w http.ResponseWriter, r *http.Request) {
 	ctx, release, ok := a.claim(r)

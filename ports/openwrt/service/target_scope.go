@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/netip"
@@ -36,8 +37,8 @@ func targetLeaseMatches(r *http.Request, l *lease) bool {
 	return !ok || l.slot == t.slot
 }
 
-// Dedicated connections have a narrow, explicit surface: no bearer API,
-// global configuration, integrations or arbitrary console RPC is reachable.
+// Dedicated connections serve this computer's console and settings. Bearer
+// APIs stay unreachable, and registry changes cannot touch another slot.
 func (a *app) serveTarget(w http.ResponseWriter, r *http.Request, slot string, ip netip.Addr) {
 	remote, err := netip.ParseAddrPort(r.RemoteAddr)
 	if r.TLS == nil || err != nil || !a.lan.Contains(remote.Addr()) {
@@ -89,10 +90,6 @@ func (a *app) serveTarget(w http.ResponseWriter, r *http.Request, slot string, i
 		return
 	}
 	if r.URL.Path == "/routerkvm/targets" {
-		if r.Method != "GET" {
-			http.Error(w, "Forbidden", 403)
-			return
-		}
 		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 			http.Error(w, "Forbidden", 403)
 			return
@@ -101,9 +98,19 @@ func (a *app) serveTarget(w http.ResponseWriter, r *http.Request, slot string, i
 			http.Error(w, "Unauthorized", 401)
 			return
 		}
-		state.Profiles = []targets.Profile{profile}
-		j(w, 200, state)
-		return
+		if r.Method == "GET" {
+			state.Profiles = dedicatedOwnedProfiles(slot, state.Profiles)
+			j(w, 200, state)
+			return
+		}
+		if r.Method != "POST" {
+			http.Error(w, "Forbidden", 403)
+			return
+		}
+		if err := a.confineDedicatedRegistry(slot, r); err != nil {
+			http.Error(w, err.Error(), 403)
+			return
+		}
 	}
 	if r.URL.Path == "/flint/platform" && r.Method == "GET" {
 		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
@@ -120,31 +127,7 @@ func (a *app) serveTarget(w http.ResponseWriter, r *http.Request, slot string, i
 		j(w, 200, metadata)
 		return
 	}
-	allowed := false
-	switch r.URL.Path {
-	case "/", "/login-local", "/device", "/device/status", "/auth/login-local", "/auth/logout", "/flint/platform", "/flint/status", "/flint/open", "/flint/stop", "/flint/video.mjpeg", "/flint/screenshot.jpg", "/flint/video.ws", "/flint/audio.ws", "/flint/replay", "/flint/capture-modes", "/routerkvm/hid/status", "/routerkvm/hid/control", "/routerkvm/hid/review", "/routerkvm/integrations/presence", "/routerkvm/integrations/wake":
-		allowed = true
-	case "/flint/rpc":
-		if r.Method == "POST" {
-			b, e := io.ReadAll(io.LimitReader(r.Body, 65537))
-			if e != nil || len(b) > 65536 {
-				http.Error(w, "Invalid request", 400)
-				return
-			}
-			var req struct {
-				Method string `json:"method"`
-			}
-			if json.Unmarshal(b, &req) == nil {
-				switch req.Method {
-				case "getDeviceID", "getDeviceCapabilities", "getLocalVersion", "getLocalAuthSessionTimeout":
-					allowed = true
-				}
-			}
-			r.Body = io.NopCloser(bytes.NewReader(b))
-		}
-	default:
-		allowed = strings.HasPrefix(r.URL.Path, "/static/")
-	}
+	allowed := dedicatedConsolePath(r.URL.Path)
 	if !allowed {
 		http.Error(w, "Forbidden", 403)
 		return
@@ -157,3 +140,76 @@ func (a *app) serveTarget(w http.ResponseWriter, r *http.Request, slot string, i
 	r2.URL = &u
 	a.ServeHTTP(w, r2)
 }
+
+func dedicatedOwnedProfiles(slot string, profiles []targets.Profile) []targets.Profile {
+	owned := make([]targets.Profile, 0, 2)
+	for _, p := range profiles {
+		if p.ID == slot || p.Replaces == slot {
+			owned = append(owned, p)
+		}
+	}
+	return owned
+}
+
+func (a *app) confineDedicatedRegistry(slot string, r *http.Request) error {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 131073))
+	if err != nil || len(body) > 131072 {
+		return io.ErrUnexpectedEOF
+	}
+	var in targets.State
+	if json.Unmarshal(body, &in) != nil || in.Version != 1 {
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		return nil
+	}
+	for _, p := range in.Profiles {
+		if p.ID != slot && p.Replaces != slot {
+			return errDedicatedScope
+		}
+	}
+	kept := false
+	for _, p := range in.Profiles {
+		if p.ID == slot {
+			kept = true
+			break
+		}
+	}
+	if !kept {
+		return errDedicatedScope
+	}
+	merged := a.targets.Snapshot()
+	next := make([]targets.Profile, 0, len(merged.Profiles)+len(in.Profiles))
+	for _, p := range merged.Profiles {
+		if p.ID != slot && p.Replaces != slot {
+			next = append(next, p)
+		}
+	}
+	next = append(next, in.Profiles...)
+	in.Profiles = next
+	encoded, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	r.Body = io.NopCloser(bytes.NewReader(encoded))
+	r.ContentLength = int64(len(encoded))
+	return nil
+}
+
+func dedicatedConsolePath(path string) bool {
+	if strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/routerkvm/integrations/power/") || consoleDocumentPath(path) {
+		return true
+	}
+	switch path {
+	case "/device", "/device/status", "/auth/login-local", "/auth/logout", "/auth/password-local", "/auth/local-password",
+		"/flint/platform", "/flint/status", "/flint/open", "/flint/stop", "/flint/video.mjpeg", "/flint/screenshot.jpg",
+		"/flint/video.ws", "/flint/audio.ws", "/flint/replay", "/flint/capture-modes", "/flint/rpc", "/flint/display-name",
+		"/flint/diagnostics", "/flint/metrics", "/routerkvm/targets", "/routerkvm/usb-inventory",
+		"/routerkvm/hid/status", "/routerkvm/hid/control", "/routerkvm/hid/review", "/routerkvm/hid/adapters",
+		"/routerkvm/integrations/presence", "/routerkvm/integrations/wake", "/routerkvm/integrations/mqtt",
+		"/routerkvm/integrations/mqtt/test", "/routerkvm/integrations/pxe", "/routerkvm/integrations/alert",
+		"/routerkvm/updates":
+		return true
+	}
+	return false
+}
+
+var errDedicatedScope = errors.New("Forbidden")
