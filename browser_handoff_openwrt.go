@@ -31,17 +31,17 @@ func isJSONRequest(r *http.Request) bool {
 func writeBrowserJSON(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(v) }
 
 type browserTicket struct {
-	slot, device, host, manager, issuer string
-	until                               time.Time
+	slot, device, host, manager, issuer, fingerprint string
+	until                                            time.Time
 }
 
 // The caller has already looked up the destination from the authenticated manager
 // registry. Never take the destination IP, origin or target ID from the browser.
-func (c *OpenWrtConsole) CreateHandoff(r *http.Request, slot, device, host string) (string, error) {
+func (c *OpenWrtConsole) CreateHandoff(r *http.Request, slot, device, host, fingerprint string) (string, error) {
 	consoleLock.Lock()
 	defer consoleLock.Unlock()
 	s, ok := sessionFor(r, true)
-	if !ok || s.Role != "owner" || s.Slot != "" || r.TLS == nil || slot == "" || device == "" || host == "" {
+	if !ok || s.Role != "owner" || s.Slot != "" || r.TLS == nil || slot == "" || device == "" || host == "" || fingerprint == "" {
 		return "", errors.New("manager owner and live target required")
 	}
 	now := time.Now()
@@ -53,10 +53,10 @@ func (c *OpenWrtConsole) CreateHandoff(r *http.Request, slot, device, host strin
 	if e != nil {
 		return "", e
 	}
-	handoffs[sha256.Sum256([]byte(v))] = browserTicket{slot, device, host, r.Host, s.SessionID, now.Add(30 * time.Second)}
+	handoffs[sha256.Sum256([]byte(v))] = browserTicket{slot, device, host, r.Host, s.SessionID, fingerprint, now.Add(30 * time.Second)}
 	return v, nil
 }
-func (c *OpenWrtConsole) ConsumeHandoff(w http.ResponseWriter, r *http.Request, ticket string) bool {
+func (c *OpenWrtConsole) ConsumeHandoff(w http.ResponseWriter, r *http.Request, ticket, currentFingerprint string) bool {
 	consoleLock.Lock()
 	defer consoleLock.Unlock()
 	if len(ticket) != 64 {
@@ -73,7 +73,7 @@ func (c *OpenWrtConsole) ConsumeHandoff(w http.ResponseWriter, r *http.Request, 
 		delete(handoffs, key)
 		return false
 	}
-	if r.TLS == nil || h.host != r.Host || h.slot != slot || h.device != dev || r.Header.Get("Origin") != "https://"+h.manager {
+	if r.TLS == nil || h.fingerprint != currentFingerprint || h.host != r.Host || h.slot != slot || h.device != dev || r.Header.Get("Origin") != "https://"+h.manager {
 		return false
 	}
 	delete(handoffs, key)

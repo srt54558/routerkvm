@@ -58,7 +58,7 @@ func (a *app) manageBrowserSessions(w http.ResponseWriter, r *http.Request, mana
 		if e != nil || !ip.Is4() || !a.lan.Contains(ip) {
 			continue
 		}
-		ticket, e := a.core.CreateHandoff(r, t.Slot, kvm.OpenWrtTargetID(kvm.GetDeviceID(), t.Slot), ip.String())
+		ticket, e := a.core.CreateHandoff(r, t.Slot, kvm.OpenWrtTargetID(kvm.GetDeviceID(), t.Slot), ip.String(), t.Fingerprint)
 		if e != nil {
 			http.Error(w, "Unable to open console", 429)
 			return true
@@ -72,7 +72,7 @@ func (a *app) manageBrowserSessions(w http.ResponseWriter, r *http.Request, mana
 		nonce := base64.RawStdEncoding.EncodeToString(n[:])
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Referrer-Policy", "origin")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; base-uri 'none'; frame-ancestors 'none'; form-action "+dest)
 		_ = handoffDocument.Execute(w, struct{ Action, Ticket, Nonce string }{dest + "/auth/accept-handoff", ticket, nonce})
 		return true
@@ -91,8 +91,22 @@ func (a *app) acceptBrowserHandoff(w http.ResponseWriter, r *http.Request, manag
 		http.Error(w, "Invalid handoff", 403)
 		return true
 	}
+	t, ok := kvm.OpenWrtTargetFrom(r.Context())
+	fp := ""
+	if ok {
+		for _, console := range a.directoryEntries() {
+			if console.Slot == t.Slot && console.IP != "" && (r.Host == console.IP || r.Host == console.IP+":443") {
+				fp = console.Fingerprint
+				break
+			}
+		}
+	}
+	if fp == "" {
+		http.Error(w, "Console address changed", 403)
+		return true
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2048)
-	if r.ParseForm() != nil || len(r.PostForm) != 1 || len(r.PostForm["ticket"]) != 1 || !a.core.ConsumeHandoff(w, r, r.PostForm.Get("ticket")) {
+	if r.ParseForm() != nil || len(r.PostForm) != 1 || len(r.PostForm["ticket"]) != 1 || !a.core.ConsumeHandoff(w, r, r.PostForm.Get("ticket"), fp) {
 		http.Error(w, "Expired or invalid handoff. Open the console directly and sign in.", 403)
 		return true
 	}

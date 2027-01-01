@@ -56,14 +56,14 @@ func TestScopedBrowserSessionsTLS(t *testing.T) {
 			case "/ticket":
 				u, _ := url.Parse(a.URL)
 				id, _ := idFor("a")
-				v, e := core.CreateHandoff(r, "a", id, u.Host)
+				v, e := core.CreateHandoff(r, "a", id, u.Host, "fixture-fingerprint")
 				if e != nil {
 					http.Error(w, "owner required", 403)
 					return
 				}
 				writeBrowserJSON(w, map[string]string{"ticket": v})
 			case "/exchange":
-				if !core.ConsumeHandoff(w, r, r.FormValue("ticket")) {
+				if !core.ConsumeHandoff(w, r, r.FormValue("ticket"), "fixture-fingerprint") {
 					http.Error(w, "invalid", 403)
 				}
 			default:
