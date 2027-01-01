@@ -60,11 +60,12 @@ func (b *replayBuffer) put(f []byte, t time.Time) {
 	b.size += len(f)
 }
 func (a *app) replayHTTP(w http.ResponseWriter, r *http.Request) {
-	if !a.authorized(r) {
+	p, ok := a.core.Principal(r)
+	if !ok {
 		http.Error(w, "Unauthorized", 401)
 		return
 	}
-	cookie, _ := r.Cookie(a.core.CookieName(r))
+
 	h, e := a.hubFor(targetQuery(r))
 	if e != nil {
 		http.Error(w, "Unknown source", 404)
@@ -74,7 +75,7 @@ func (a *app) replayHTTP(w http.ResponseWriter, r *http.Request) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.expire(time.Now())
-	if b.source != nil && (b.source != h || cookie.Value != b.owner) {
+	if b.source != nil && (b.source != h || p.SessionID != b.owner) {
 		http.Error(w, "Recorder belongs to another session or source", 409)
 		return
 	}
@@ -88,7 +89,7 @@ func (a *app) replayHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 			b.source = h
-			b.owner = cookie.Value
+			b.owner = p.SessionID
 			b.cancel = cancel
 			b.generation++
 			gen := b.generation

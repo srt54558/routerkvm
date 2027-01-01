@@ -233,4 +233,5 @@ func factorManagementFor(c *gin.Context, method string, p map[string]any) (any, 
 	return nil, false, nil
 }
 
-func platformSessionEvent(op string) { addAudit("console", "default", op, "ok") }
+// Scoped OpenWrt login/logout are audited at issue/revoke with actual actor and slot.
+func platformSessionEvent(string) {}

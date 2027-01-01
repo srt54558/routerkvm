@@ -151,10 +151,22 @@ func issueOwnerLogin(c *gin.Context) bool {
 		return false
 	}
 	setLocalAuthCookie(c, t)
+	scope, _, _ := audience(c.Request)
+	if scope == "" {
+		scope = "manager"
+	}
+	addAudit("owner", scope, "login", "ok")
 	return true
 }
 func endBrowserLogin(c *gin.Context) bool {
 	if ck, e := c.Request.Cookie(localAuthCookieName(c.Request)); e == nil {
+		if p, ok := browserPrincipal(c.Request, false); ok {
+			scope := p.Slot
+			if scope == "" {
+				scope = "manager"
+			}
+			addAudit(p.Role, scope, "logout", "ok")
+		}
 		delete(sessions, sha256.Sum256([]byte(ck.Value)))
 	}
 	return true
