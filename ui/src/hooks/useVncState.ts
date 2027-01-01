@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRTCStore, type VncState } from "@hooks/stores";
 import { type JsonRpcRequest, useJsonRpc } from "@hooks/useJsonRpc";
 
-export function useVncState() {
+export function useVncState(enabled = true) {
   const channel = useRTCStore(store => store.rpcDataChannel);
   const [state, setState] = useState<VncState | null>(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -18,6 +18,7 @@ export function useVncState() {
   const { send } = useJsonRpc(onEvent);
 
   const refresh = useCallback(() => {
+    if (!enabled) return;
     const request = ++revision.current;
     void send("getVNCState", {}, resp => {
       if (revision.current !== request) return;
@@ -31,7 +32,7 @@ export function useVncState() {
       setUnavailable(false);
       setState(resp.result as VncState);
     });
-  }, [send]);
+  }, [send, enabled]);
 
   const apply = useCallback((next: VncState) => {
     revision.current++;
@@ -48,10 +49,10 @@ export function useVncState() {
   // This portable transport has no RTC state-event channel. Refresh only
   // while the actual settings page is mounted.
   useEffect(() => {
-    if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY !== "1") return;
+    if (!enabled || import.meta.env.VITE_ROUTERKVM_VIEW_ONLY !== "1") return;
     const id = window.setInterval(() => { if (!document.hidden) refresh(); }, 5000);
     return () => window.clearInterval(id);
-  }, [refresh]);
+  }, [refresh, enabled]);
 
   return { state, unavailable, refresh, apply, send };
 }

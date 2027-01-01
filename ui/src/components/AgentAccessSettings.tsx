@@ -33,6 +33,8 @@ export type AgentClientId = "claude-code" | "codex" | "other" | "api";
 
 export interface AgentAddress {
   network: "local" | "tailscale";
+  slot?: string;
+  targetName?: string;
   url: string;
 }
 
@@ -61,6 +63,7 @@ interface AgentAccessSettingsProps {
     client: AgentClientId,
     expiresInDays: number | null,
     verifyPassword?: string,
+    targetSlot?: string,
   ) => Promise<{ id: string; secret: string } | null>;
   readonly onEditPermissions?: (token: AgentToken) => void;
   readonly onRevoke: (id: string) => void;
@@ -475,6 +478,7 @@ function ConnectFlow({
       client.id,
       expires === "never" ? null : Number(expires),
       verifyPassword,
+      address?.slot,
     );
     setVerifyPassword("");
     createStarted.current = false;
@@ -501,10 +505,10 @@ function ConnectFlow({
           )}
         >
           {option.network === "tailscale" && <SiTailscale className="h-3 w-3 shrink-0" />}
-          {labels[index]}
+          {option.targetName || labels[index]}
         </button>
       ))}
-      {addresses.every(option => option.network !== "tailscale") && (
+      {!routerKVMProfile && addresses.every(option => option.network !== "tailscale") && (
         <a
           href={tailscaleDocsUrl}
           target="_blank"
@@ -620,6 +624,12 @@ function ConnectFlow({
         summary={selectedRole?.title}
       >
         <div className="space-y-2">
+          {routerKVMProfile && (
+            <div>
+              <p className="text-sm font-medium text-ink">KVM</p>
+              {addressTabs}
+            </div>
+          )}
           {roles.map(option => (
             <button
               key={option.value}
@@ -648,8 +658,8 @@ function ConnectFlow({
                 <p className="mt-0.5 text-xs text-ink-muted">
                   {routerKVMProfile
                     ? {
-                        view: "Default target: screen and status only.",
-                        control: "Default target: view and input, only when hardware is paired.",
+                        view: "Selected KVM: screen and status only.",
+                        control: "Selected KVM: view and input, only when hardware is paired.",
                         admin:
                           "Full app access on every target, including future targets. Not router administration.",
                       }[option.value]
@@ -868,6 +878,14 @@ export default function AgentAccessSettings({
         </SettingsItem>
       </SettingsSection>
 
+      {enabled && routerKVMProfile && !addresses.length && (
+        <SettingsSection>
+          <SettingsItem
+            title="No reachable KVM address"
+            description="Add a KVM or restore its address before connecting a new agent. Existing tokens can still be managed here."
+          />
+        </SettingsSection>
+      )}
       {enabled && tokens.length === 0 && !connecting && (
         <SettingsSection>
           <div className="flex flex-col items-center px-6! py-10! text-center">
@@ -885,12 +903,14 @@ export default function AgentAccessSettings({
                 size="SM"
                 theme="primary"
                 text="Connect an agent"
+                disabled={addresses.length === 0}
                 onClick={() => connect("agent")}
               />
               <Button
                 size="SM"
                 theme="light"
                 text="Create API token"
+                disabled={addresses.length === 0}
                 onClick={() => connect("api")}
               />
             </div>
@@ -964,6 +984,7 @@ export default function AgentAccessSettings({
                 size="SM"
                 theme="light"
                 text="Connect an agent"
+                disabled={addresses.length === 0}
                 LeadingIcon={PlusIcon}
                 fullWidth={isPhone}
                 textAlign="center"
@@ -973,6 +994,7 @@ export default function AgentAccessSettings({
                 size="SM"
                 theme="light"
                 text="Create API token"
+                disabled={addresses.length === 0}
                 LeadingIcon={PlusIcon}
                 fullWidth={isPhone}
                 textAlign="center"
@@ -983,7 +1005,7 @@ export default function AgentAccessSettings({
         </SettingsSection>
       )}
 
-      {enabled && connecting && (
+      {enabled && connecting && addresses.length > 0 && (
         <ConnectFlow
           key={connecting}
           kind={connecting}

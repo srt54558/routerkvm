@@ -83,7 +83,7 @@ export function SecondFactorSettings() {
       <SettingsSection title="Two-factor authentication">
         <SettingsItem
           title="Authenticator app"
-          description="Require a one-time code when signing in to this console."
+          description="Require a code whenever the installation owner signs in to the manager or a KVM."
           badge={enabled === null ? undefined : enabled ? "On" : "Off"}
           badgeTheme={enabled ? "success" : "neutral"}
           action={

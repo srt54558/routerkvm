@@ -1,5 +1,6 @@
 import { routerKVMProfile } from "@/routerkvm/transport";
 import {useManualHID} from "@/routerkvm/manual-hid";
+import { useConsoleScope } from "@/routerkvm/ConsoleScope";
 import ManualInput from "@/routerkvm/ManualInput";
 import MjpegSurface from "@/routerkvm/MjpegSurface";
 import { KeyboardOffIcon } from "@solar-icons/react/linear/keyboard-off";
@@ -110,6 +111,7 @@ export default function WebRTCVideo({
   pasteField: HTMLTextAreaElement | null;
 }) {
   // Video and stream related refs and states
+  const role=useConsoleScope()?.principal?.role;
   const videoElm = useRef<HTMLVideoElement>(null);
   const audioElm = useRef<HTMLAudioElement>(null);
   const fullscreenContainerRef = useRef<HTMLDivElement>(null);
@@ -1236,7 +1238,7 @@ export default function WebRTCVideo({
                       )}
                       <OcrOverlay />
                       <AgentVideoOverlay />
-                      {routerKVMProfile && !isOcrMode && <ManualInput/>}
+                      {routerKVMProfile && (role === "owner" || role === "control") && !isOcrMode && <ManualInput/>}
                       <VideoTouch
                         video={videoElm}
                         enabled={!routerKVMProfile && mouseMode === "absolute" && !isOcrMode && !watching}

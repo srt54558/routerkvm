@@ -59,6 +59,7 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
   try {
     const response = await api.POST(`${DEVICE_API}/auth/login-local`, {
       password,
+      ...(import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" && formData.get("accessId") ? {accessId:formData.get("accessId")} : {}),
       ...(formData.get("factor") ? { factor: formData.get("factor") } : {}),
     });
 
@@ -97,7 +98,8 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
 };
 
 export default function LoginLocalRoute() {
-  const { sku } = useLoaderData() as DeviceStatus;
+  const { sku, surface } = useLoaderData() as DeviceStatus & {surface?: string};
+  const [delegated,setDelegated]=useState(false);
   const actionData = useActionData() as { error?: string; factorRequired?: boolean } | undefined;
   const [showPassword, setShowPassword] = useState(false);
   const [showFactor, setShowFactor] = useState(false);
@@ -113,11 +115,11 @@ export default function LoginLocalRoute() {
 
   return (
     <FlowPage
-      title={m.login_welcome_back()}
+      title={import.meta.env.VITE_ROUTERKVM_VIEW_ONLY==="1"?(surface==="manager"?"Sign in to the manager":"Sign in to this KVM"):m.login_welcome_back()}
       sku={sku ?? "jetkvm"}
       description={
         import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1"
-          ? "Enter your RouterKVM password to view the connected computer."
+          ? (surface==="manager"?"Use the installation owner password.":delegated?"Use the access ID and password shared for this KVM.":"Use the installation owner password to open this console.")
           : m.login_enter_password_description()
       }
       footer={
@@ -140,6 +142,7 @@ export default function LoginLocalRoute() {
       )}
       <Fieldset>
         <Form method="POST" className="space-y-4">
+          {import.meta.env.VITE_ROUTERKVM_VIEW_ONLY==="1" && surface==="console" && <><Button size="SM" theme="blank" text={delegated?"Use owner sign-in":"Use a console access ID"} onClick={()=>{setDelegated(!delegated);setShowFactor(false);}}/>{delegated&&<InputFieldWithLabel label="Access ID" name="accessId" autoComplete="username" required size="LG"/>}</>}
           <InputFieldWithLabel
             label={m.login_password_label()}
             type={showPassword ? "text" : "password"}
@@ -165,7 +168,7 @@ export default function LoginLocalRoute() {
             }
           />
           {import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" &&
-            (showFactor ? (
+            !delegated && (showFactor ? (
               <InputFieldWithLabel
                 label="Authenticator or recovery code"
                 ref={factorInput}

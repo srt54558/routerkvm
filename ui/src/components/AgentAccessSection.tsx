@@ -55,6 +55,29 @@ async function rpc<T>(method: string, params?: Record<string, unknown>): Promise
 const date = (value: string | null) => (value ? new Date(value) : null);
 
 export default function AgentAccessSection() {
+  const [consoleAddresses, setConsoleAddresses] = useState<AgentAddress[]>([]);
+  useEffect(() => {
+    if (!routerKVMProfile) return;
+    const c = new AbortController();
+    fetch("/routerkvm/consoles", { signal: c.signal, cache: "no-store" })
+      .then(async r => {
+        if (!r.ok) throw Error();
+        const items = (await r.json()) as { ip: string; slot: string; name: string }[];
+        if (!c.signal.aborted)
+          setConsoleAddresses(
+            items
+              .filter(t => /^([0-9]{1,3}\.){3}[0-9]{1,3}$/.test(t.ip))
+              .map(t => ({
+                network: "local",
+                url: "https://" + t.ip,
+                slot: t.slot,
+                targetName: t.name,
+              })),
+          );
+      })
+      .catch(() => {});
+    return () => c.abort();
+  }, []);
   const [editing, setEditing] = useState<AgentToken | null>(null);
   const [access, setAccess] = useState<ApiAccessState | null>(null);
   const [mdns, setMdns] = useState<mDNSMode>("unknown");
@@ -135,6 +158,7 @@ export default function AgentAccessSection() {
       }://${window.location.hostname}`;
 
   const addresses = useMemo(() => {
+    if (routerKVMProfile) return consoleAddresses;
     const list: AgentAddress[] = [];
     if (hostname && mdns !== "disabled" && mdns !== "unknown") {
       list.push({ network: "local", url: `http://${hostname}.local` });
@@ -156,9 +180,10 @@ export default function AgentAccessSection() {
       list.unshift({ network: "local", url: browserAddress });
     }
     return list;
-  }, [browserAddress, hostname, ipv4, ipv6, mdns, tailscale, trustedName]);
+  }, [browserAddress, hostname, ipv4, ipv6, mdns, tailscale, trustedName, consoleAddresses]);
 
   const defaultAddress = useMemo(() => {
+    if (routerKVMProfile) return addresses[0]?.url ?? "";
     if (isOnDevice) return browserAddress;
     return (
       addresses.find(address => address.network === "tailscale")?.url ??
@@ -183,7 +208,7 @@ export default function AgentAccessSection() {
     [access],
   );
 
-  if (!access || addresses.length === 0) return null;
+  if (!access || (!routerKVMProfile && addresses.length === 0)) return null;
 
   return (
     <>
@@ -195,18 +220,20 @@ export default function AgentAccessSection() {
         hostname={hostname}
         throughCloud={!isOnDevice}
         onEnabledChange={enabled => void change("setApiAccessEnabled", { enabled })}
-        onCreate={async (name, role, client, expiresInDays, verifyPassword) => {
+        onCreate={async (name, role, client, expiresInDays, verifyPassword, targetSlot) => {
+          if (routerKVMProfile && !targetSlot) return null;
           try {
             const created = await rpc<{ id: string; token: string }>("createApiToken", {
               name,
               role,
               client,
               expiresInDays: expiresInDays ?? 0,
-              ...(routerKVMProfile && role !== "view"
+              ...(routerKVMProfile
                 ? {
-                    password: verifyPassword,
-                    scopes: role === "admin" ? ["*"] : ["view", "input"],
-                    slots: role === "admin" ? ["*"] : ["default"],
+                    ...(role !== "view" && { password: verifyPassword }),
+                    scopes:
+                      role === "admin" ? ["*"] : role === "view" ? ["view"] : ["view", "input"],
+                    slots: role === "admin" ? ["*"] : [targetSlot],
                   }
                 : {}),
             });

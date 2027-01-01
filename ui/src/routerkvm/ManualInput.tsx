@@ -12,12 +12,14 @@ import {
 import { useUiStore, useVideoStore } from "@hooks/stores";
 
 import { cancelInputSequence } from "./hid-sequences";
+import { useConsoleScope } from "./ConsoleScope";
 import InputReview from "./InputReview";
 import { manualReport, selectedBinding, stopHID, targetSlot, useManualHID } from "./manual-hid";
 import { currentTarget } from "./target-selection";
 import { useRouterKVMTransport } from "./transport";
 // Mounted only in the video surface. Never captures keys from local textboxes.
 export default function ManualInput() {
+  const owner = useConsoleScope()?.principal?.role === "owner";
   const state = useManualHID(s => s.state),
     area = useRef<HTMLDivElement>(null),
     { search, pathname } = useLocation(),
@@ -169,7 +171,7 @@ export default function ManualInput() {
           />
         </div>
       )}
-      {state !== "control" && currentTarget().monitor === "primary" && (
+      {owner && state !== "control" && currentTarget().monitor === "primary" && (
         <InputReview slot={targetSlot()} />
       )}
       {state === "control" && !localControlsOpen && (

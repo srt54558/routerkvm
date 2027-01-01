@@ -5,6 +5,7 @@ import {
   createBrowserRouter,
   isRouteErrorResponse,
   Outlet,
+  Navigate,
   redirect,
   type RouteObject,
   RouterProvider,
@@ -16,6 +17,8 @@ import api, { localLoginPath } from "@/api";
 import { unversionedCloudPath } from "@/cloudVersion";
 import Notifications from "@/notifications";
 import Root from "@/root";
+import { ConsoleScope, type ConsoleMetadata } from "@/routerkvm/ConsoleScope";
+import { ManagerPage, TargetPage, ManagerBoundary } from "@/routerkvm/ScopedSettings";
 import TargetDirectory from "@/routerkvm/TargetDirectory";
 import { initTestHooks } from "@/test/testHooks";
 import { CLOUD_API, CLOUD_ENABLE_VERSIONED_UI, DEVICE_API } from "@/ui.config";
@@ -70,7 +73,7 @@ const SettingsAccessTailscaleRoute = lazy(
 );
 const SettingsAccessCloudRoute = lazy(() => import("@routes/devices.$id.settings.access.cloud"));
 const SettingsAccessAgentsRoute = lazy(() => import("@routes/devices.$id.settings.access.agents"));
-const RouterTargetsRoute = lazy(() => import("@/routerkvm/TargetSettings"));
+
 const SettingsMqttRoute = lazy(() => import("@routes/devices.$id.settings.mqtt"));
 const SettingsAccessWireguardRoute = lazy(
   () => import("@routes/devices.$id.settings.access.wireguard"),
@@ -341,77 +344,61 @@ const devRoutes: RouteObject[] = import.meta.env.DEV
     ]
   : [];
 
+async function loadSurface() {
+  const res = await api.GET("/flint/platform");
+  if (res.status === 401) throw redirect(await localLoginPath(res));
+  if (!res.ok) throw new Response("This address is unavailable.", { status:res.status });
+  return await res.json() as ConsoleMetadata;
+}
+
 function RouterKVMHome() {
-  const data = useLoaderData() as { directoryMode?: boolean; onboarding?: boolean } | null;
-  return data?.directoryMode ? <TargetDirectory onboarding={data.onboarding} /> : <DeviceRoute />;
+  const { surface } = useLoaderData() as {surface: ConsoleMetadata};
+  return <ConsoleScope.Provider value={surface}>
+    {surface.directoryMode ? <TargetDirectory onboarding={surface.onboarding} /> : <DeviceRoute />}
+  </ConsoleScope.Provider>;
 }
 
 if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
-  router = createBrowserRouter([
-    {
-      element: <Shell />,
-      HydrateFallback: () => null,
-      errorElement: <ErrorBoundary />,
-      children: [
-        {
-          path: "/login-local",
-          element: <LoginLocalRoute />,
-          loader: LoginLocalRoute.loader,
-          action: LoginLocalRoute.action,
-        },
-        {
-          path: "/",
-          element: <RouterKVMHome />,
-          loader: async (args, context) => {
-            const profile = await api.GET("/flint/platform");
-            if (profile.status === 401) return redirect(await localLoginPath(profile));
-            if (!profile.ok) throw new Response("Cannot determine the console address.", {status:profile.status});
-            const metadata = await profile.json();
-            if (metadata.directoryMode) return { directoryMode: true, onboarding: !!metadata.onboarding };
-            if (!metadata.dedicatedTarget) throw new Response("This address is not assigned to a KVM.", {status:503});
-            return (await DeviceRoute.loader!(args, context)) ?? { authMode: null };
-          },
-          children: [
-            {
-              path: "settings",
-              element: <SettingsRoute />,
-              children: [
-                { index: true, element: null },
-                { path: "general", element: <SettingsGeneralIndexRoute /> },
-                { path: "targets", element: <RouterTargetsRoute /> },
-                { path: "mqtt", element: <SettingsMqttRoute /> },
-                {
-                  path: "access",
-                  children: [
-                    {
-                      index: true,
-                      element: <SettingsAccessIndexRoute />,
-                      loader: SettingsAccessIndexRoute.loader,
-                    },
-                    { path: "local-auth", element: <SettingsAccessLocalAuthRoute /> },
-                  ],
-                },
-                {
-                  path: "macros",
-                  children: [
-                    { index: true, element: <SettingsMacrosRoute /> },
-                    { path: "add", element: <SettingsMacrosAddRoute /> },
-                    { path: ":macroId/edit", element: <SettingsMacrosEditRoute /> },
-                  ],
-                },
-                { path: "video", element: <SettingsVideoRoute /> },
-                { path: "appearance", element: <SettingsAppearanceRoute /> },
-                { path: "developer", element: <SettingsDeveloperRoute /> },
-                { path: "access/agents", element: <SettingsAccessAgentsRoute /> },
-                { path: "access/vnc", element: <SettingsAccessVncRoute /> },
-              ],
-            },
-          ],
-        },
-        { path: "*", element: <NotFoundPage /> },
-      ],
-    },
-  ]);
+  router = createBrowserRouter([{
+    element:<Shell/>, HydrateFallback:()=>null, errorElement:<ErrorBoundary/>,
+    children:[
+      {path:"/login-local", element:<LoginLocalRoute/>, loader:LoginLocalRoute.loader, action:LoginLocalRoute.action},
+      {path:"/manager", loader:async()=>{
+        const surface=await loadSurface();
+        if (!surface.directoryMode) throw new Response("Installation settings belong to the manager.",{status:404});
+        if(surface.onboarding) return redirect("/");
+        return surface;
+      }, element:<ManagerBoundary/>, children:[
+        { index:true, element:null },
+        ...(["general","security","access","mqtt","diagnostics","vnc"] as const).map(section=>({
+          path:section, element:<ManagerPage section={section}/>
+        })),
+      ]},
+      {path:"/",element:<RouterKVMHome/>,loader:async(args,context)=>{
+        const surface=await loadSurface();
+        if(surface.directoryMode) return {surface};
+        if(!surface.dedicatedTarget) throw new Response("This address is not assigned to a KVM.",{status:503});
+        const device=await DeviceRoute.loader!(args,context);
+        if(device instanceof Response) return device;
+        return {...(typeof device === "object" && device ? device : {authMode:"password"}),surface};
+      },children:[{path:"settings",element:<SettingsRoute/>,children:[
+        {index:true,element:null},
+        {path:"general",element:<TargetPage section="general"/>},
+        {path:"targets",element:<TargetPage section="targets"/>},
+        {path:"mqtt",element:<TargetPage section="mqtt"/>},
+        {path:"developer",element:<TargetPage section="diagnostics"/>},
+        {path:"macros",element:<TargetPage section="macros"/>,children:[
+          {index:true,element:<SettingsMacrosRoute/>},
+          {path:"add",element:<SettingsMacrosAddRoute/>},
+          {path:":macroId/edit",element:<SettingsMacrosEditRoute/>},
+        ]},
+        {path:"video",element:<TargetPage section="video"/>},
+        {path:"appearance",element:<SettingsAppearanceRoute/>},
+        {path:"*",element:<Navigate to="../general" replace/>},
+      ]}]},
+      {path:"*",element:<NotFoundPage/>},
+    ],
+  }]);
 } else if (isOnDevice) {
   router = createBrowserRouter([
     {

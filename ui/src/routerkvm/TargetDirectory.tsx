@@ -12,10 +12,36 @@ import { LocalAuthFlow } from "@routes/devices.$id.settings.access.local-auth";
 
 import { RouterBrand } from "./Brand";
 import ConsoleAddress, { fetchJSON, ipv4 } from "./ConsoleAddress";
+import { useConsoleScope } from "./ConsoleScope";
 import ConsoleSetup from "./ConsoleSetup";
 
-type Target = { slot: string; name: string; mac: string; ip: string; fingerprint: string };
+type Target = {
+  slot: string;
+  name: string;
+  mac: string;
+  ip: string;
+  fingerprint: string;
+  monitorCount?: number;
+};
 const setupKey = "routerkvm-continue-owner-setup";
+
+// A same-origin navigation keeps the short-lived handoff ticket out of React,
+// URLs and storage. Direct HTTPS sign-in remains available without a handoff.
+function OpenSession({ target }: { target: Target }) {
+  return (
+    <form action="/routerkvm/open-console" method="post" target="_blank" rel="noopener">
+      <input type="hidden" name="slot" value={target.slot} />
+      <Button
+        size="SM"
+        theme="primary"
+        type="submit"
+        text="Open signed in"
+        aria-label={"Open signed in to " + target.name}
+        TrailingIcon={ArrowSquareOutIcon}
+      />
+    </form>
+  );
+}
 
 function OwnerSetup() {
   const setView = useLocalAuthModalStore(s => s.setModalView);
@@ -38,6 +64,7 @@ function OwnerSetup() {
 }
 
 export default function TargetDirectory({ onboarding = false }: { onboarding?: boolean }) {
+  const scope = useConsoleScope();
   const [targets, setTargets] = useState<Target[] | null>(null);
   const [error, setError] = useState(""),
     [manage, setManage] = useState<string | null>(null);
@@ -96,17 +123,18 @@ export default function TargetDirectory({ onboarding = false }: { onboarding?: b
   return (
     <main className="h-dvh overflow-y-auto bg-canvas text-ink">
       <header className="border-b border-line bg-column">
-        <div className="mx-auto max-w-3xl px-5 py-4">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-5 py-4">
           <RouterBrand />
+          <LinkButton size="SM" theme="light" to="/manager" text="Manager settings" />
         </div>
       </header>
       <div className="mx-auto max-w-3xl space-y-6 px-5 py-6">
         <SettingsPageHeader
-          title={selected?.name || "Consoles"}
+          title={selected?.name || scope?.name || "RouterKVM Manager"}
           description={
             selected
               ? "Manage this KVM without opening its viewer."
-              : "Open a computer at its own LAN address, or manage its connection here."
+              : "Your KVMs. Open a console at its own address or manage its connection here."
           }
           onBack={selected ? () => setManage(null) : undefined}
           action={
@@ -138,12 +166,15 @@ export default function TargetDirectory({ onboarding = false }: { onboarding?: b
                 status={selected.ip ? "ok" : "attention"}
                 action={
                   ipv4(selected.ip) !== undefined && (
-                    <LinkButton
-                      size="SM"
-                      theme="primary"
-                      text="Open console"
-                      to={"https://" + selected.ip + "/"}
-                    />
+                    <div className="flex flex-wrap gap-2">
+                      <OpenSession target={selected} />
+                      <LinkButton
+                        size="SM"
+                        theme="light"
+                        text="Open directly"
+                        to={"https://" + selected.ip + "/"}
+                      />
+                    </div>
                   )
                 }
               />
@@ -152,7 +183,7 @@ export default function TargetDirectory({ onboarding = false }: { onboarding?: b
             {selected.fingerprint && (
               <SettingsSection
                 title="HTTPS certificate"
-                footer="Compare the SHA-256 fingerprint before entering your password on a new address."
+                footer="On your first visit, open the console directly and compare its certificate fingerprint here. Use Open signed in for subsequent visits."
               >
                 <SettingsItem
                   title="SHA-256"
@@ -176,7 +207,14 @@ export default function TargetDirectory({ onboarding = false }: { onboarding?: b
                   key={t.slot}
                   title={t.name}
                   status={t.ip ? "ok" : "attention"}
-                  description={t.ip || "Waiting for a network address"}
+                  description={[
+                    t.ip || "Waiting for a network address",
+                    t.monitorCount !== undefined
+                      ? t.monitorCount + " " + (t.monitorCount === 1 ? "monitor" : "monitors")
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                   action={
                     <div className="flex flex-wrap gap-2">
                       <Button

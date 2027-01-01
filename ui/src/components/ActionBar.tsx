@@ -1,3 +1,4 @@
+import {useConsoleScope} from "@/routerkvm/ConsoleScope";
 import {TargetSwitcher} from "@/routerkvm/TargetSettings";
 import {currentTarget,targetURL} from "@/routerkvm/target-selection";
 import { PauseIcon } from "@phosphor-icons/react/Pause";
@@ -311,11 +312,13 @@ export default function Actionbar({
   const paused = useRouterKVMTransport(s => s.paused);
   const canOcr = useCapability("browser_ocr");
   const canScreenshot = useCapability("screenshots");
+  const principal=useConsoleScope()?.principal;
+  const canInput=principal?.role==="owner" || principal?.role==="control";
   const canWake = useCapability("wake_on_lan");
   useLocation();
   const wakeSlot = routerKVMProfile ? currentTarget().slot : "";
   const { presence: wakePresence, refresh: refreshWakePresence } = useTargetPresence(
-    routerKVMProfile,
+    routerKVMProfile && principal?.role==="owner",
     wakeSlot,
   );
   const wakeOnline =
@@ -496,16 +499,17 @@ export default function Actionbar({
     switch (action.id) {
       case "input-control":
       case "input-tools":
+        return canInput;
       case "host-media":
       case "screenshot":
         return true;
       case "keyboard":
       case "paste":
-        return manualReady;
+        return manualReady && canInput;
       case "copy":
         return canOcr;
       case "wake":
-        return canWake && !wakeOnline;
+        return principal?.role==="owner" && canWake && !wakeOnline;
       default:
         return false;
     }

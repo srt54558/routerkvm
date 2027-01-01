@@ -64,7 +64,7 @@ export default function ConsoleSetup({
   const parked = original && registry?.profiles.find(p => p.replaces === original.id);
   const [removing, setRemoving] = useState(false);
   async function removeOrRestore() {
-    if (!registry || !original || saving || (!parked && original.id === "default")) return;
+    if (!registry || !original || saving) return;
     setSaving(true);
     setRemoving(false);
     setError("");
@@ -195,14 +195,14 @@ export default function ConsoleSetup({
           onClick={() => (step === 0 ? onClose() : setStep(0))}
         />
       </div>
-      {original && step === 0 && (parked || original.id !== "default") && (
+      {original && step === 0 && (
         <SettingsSection title={parked ? "Restore saved pairing" : "Remove console"}>
           <SettingsItem
             title={parked ? "Temporary replacement is active" : "Remove this KVM"}
             description={
               parked
                 ? "Restore the saved USB ports before editing this console."
-                : "This removes the KVM profile and releases its dedicated address."
+                : "Remove this KVM and permanently retire its identity. The manager and the connected computer remain available."
             }
             action={
               <Button
@@ -223,7 +223,7 @@ export default function ConsoleSetup({
         description={
           parked
             ? "The temporary replacement will be removed. The saved computer and its identity will remain."
-            : "The management directory will no longer list this console. This does not change the connected computer."
+            : "This permanently retires the KVM identity, releases its address and removes its console access. A replacement gets a new identity, even with the same name. The connected computer is not changed."
         }
         variant="warning"
         confirmText={parked ? "Restore pairing" : "Remove KVM"}

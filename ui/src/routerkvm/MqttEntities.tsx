@@ -1,12 +1,17 @@
+import { useState, useEffect } from "react";
+
 import { Button } from "@components/Button";
 import { Checkbox } from "@components/Checkbox";
+import { InlineError } from "@components/InlineError";
 import InputField from "@components/InputField";
-import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
+import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
 
+import { fetchJSON } from "./ConsoleAddress";
 import type { MqttExtras, MqttFeatures } from "./mqttAdapter";
-import { useTargetChoices } from "./useTargetChoices";
+import { errorMessage } from "./securityRpc";
+import { currentTarget } from "./target-selection";
 const entities = [
   [
     "camera",
@@ -26,56 +31,87 @@ const entities = [
     "Publish redacted OCR and stalled-stream events. No recognized text is sent.",
   ],
 ] as const;
-function TargetEntities({
-  features,
-  change,
-  profiles,
-}: {
-  features: MqttFeatures;
-  change: (f: MqttFeatures) => void;
-  profiles: ReturnType<typeof useTargetChoices>;
-}) {
-  const slots = profiles.map(t => ({ value: t.id, label: t.name }));
-  const chosen = profiles.find(t => t.id === features.target);
-  const monitors = (chosen?.monitors || []).map(m => ({ value: m.id, label: m.name }));
-  if (!slots.some(o => o.value === features.target))
-    slots.unshift({ value: features.target, label: features.target || "Choose a target" });
-  if (!monitors.some(o => o.value === features.monitor))
-    monitors.unshift({ value: features.monitor, label: features.monitor || "Choose a monitor" });
+export function TargetEntities() {
+  const { monitor } = currentTarget();
+  const url = "/routerkvm/integrations/entities?" + new URLSearchParams({ monitor });
+  const [features, setFeatures] = useState<Partial<MqttFeatures> | null>(null),
+    [original, setOriginal] = useState(""),
+    [ready, setReady] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [attempt, retry] = useState(0);
+  useEffect(() => {
+    const c = new AbortController();
+    setFeatures(null);
+    setError("");
+    void fetchJSON<{ features: MqttFeatures; brokerReady: boolean }>(url, { signal: c.signal })
+      .then(v => {
+        if (!c.signal.aborted) {
+          setFeatures(v.features);
+          setOriginal(JSON.stringify(v.features));
+          setReady(v.brokerReady);
+        }
+      })
+      .catch(e => {
+        if (!c.signal.aborted) setError(errorMessage(e));
+      });
+    return () => c.abort();
+  }, [url, attempt]);
+  const save = async () => {
+    if (!features || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await fetchJSON(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          features: Object.fromEntries(entities.map(([k]) => [k, !!features[k]])),
+        }),
+      });
+      retry(v => v + 1);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <>
-      <SettingsItem title="Target slot">
-        <Select
-          size="SM"
-          aria-label="Target slot"
-          value={features.target}
-          options={slots}
-          onChange={id =>
-            change({
-              ...features,
-              target: id,
-              monitor: profiles.find(t => t.id === id)?.monitors[0]?.id || "primary",
-            })
-          }
-        />
-      </SettingsItem>
-      <SettingsItem title="Monitor ID">
-        <Select
-          size="SM"
-          aria-label="Monitor ID"
-          value={features.monitor}
-          options={monitors}
-          onChange={monitor => change({ ...features, monitor })}
-        />
-      </SettingsItem>
-      {entities.map(([k, label, description]) => (
-        <SettingsItem key={k} title={label} description={description}>
-          <Checkbox
-            checked={!!features[k]}
-            onChange={e => change({ ...features, [k]: e.target.checked })}
-          />
-        </SettingsItem>
-      ))}
+      <SettingsPageHeader
+        title="Home Assistant"
+        description={"Entities exposed for this KVM’s " + monitor + " monitor."}
+      />
+      <SettingsSection
+        title="Entity permissions"
+        footer={
+          ready
+            ? "The manager handles the shared broker connection."
+            : "Set up the shared broker in Manager settings before using these entities."
+        }
+      >
+        {!features && !error && <SettingsItem title="Loading permissions" loading />}
+        {features &&
+          entities.map(([k, label, description]) => (
+            <SettingsItem key={k} title={label} description={description}>
+              <Checkbox
+                aria-label={label}
+                checked={!!features[k]}
+                disabled={busy}
+                onChange={e => setFeatures({ ...features, [k]: e.target.checked })}
+              />
+            </SettingsItem>
+          ))}
+        {error && <InlineError text={error} onRetry={() => retry(v => v + 1)} />}
+      </SettingsSection>
+      <Button
+        size="SM"
+        theme="primary"
+        text="Save permissions"
+        loading={busy}
+        disabled={!features || original === JSON.stringify(features)}
+        onClick={() => void save()}
+      />
     </>
   );
 }
@@ -86,8 +122,6 @@ export default function MqttEntities({
   value: MqttExtras;
   change: (r: MqttExtras) => void;
 }) {
-  const extras = value.additional_targets ?? [];
-  const profiles = useTargetChoices();
   return (
     <>
       <SettingsSection title="Telemetry">
@@ -112,44 +146,12 @@ export default function MqttEntities({
           />
         </SettingsItem>
       </SettingsSection>
-      <SettingsSection
-        title="Primary target"
-        footer="Commands and image sharing require a verified TLS broker with dedicated credentials."
-      >
-        <TargetEntities
-          profiles={profiles}
-          features={value}
-          change={f => change({ ...value, ...f })}
+      <SettingsSection>
+        <SettingsItem
+          title="Console entities"
+          description="Choose camera, wake and capture controls in each KVM’s Home Assistant settings."
         />
       </SettingsSection>
-      {extras.map((f, i) => (
-        <SettingsSection
-          title={"Additional target " + (i + 1)}
-          key={i}
-          action={{
-            text: "Remove",
-            onClick: () =>
-              change({ ...value, additional_targets: extras.filter((_, idx) => idx !== i) }),
-          }}
-        >
-          <TargetEntities
-            profiles={profiles}
-            features={f}
-            change={v =>
-              change({ ...value, additional_targets: extras.map((x, idx) => (idx === i ? v : x)) })
-            }
-          />
-        </SettingsSection>
-      ))}
-      <Button
-        size="SM"
-        theme="light"
-        disabled={extras.length >= 7}
-        text="Add another target"
-        onClick={() =>
-          change({ ...value, additional_targets: [...extras, { target: "", monitor: "primary" }] })
-        }
-      />
     </>
   );
 }

@@ -1,6 +1,6 @@
 import { MonitorIcon as TargetIcon } from "@phosphor-icons/react/Monitor";
 import { routerKVMProfile } from "@/routerkvm/transport";
-import { routerKVMAllowsSettings } from "@/routerkvm/capabilities";
+import { useConsoleScope } from "@/routerkvm/ConsoleScope";
 import { ArrowLeftIcon } from "@phosphor-icons/react/ArrowLeft";
 import { CaretLeftIcon } from "@phosphor-icons/react/CaretLeft";
 import { GlobeHemisphereWestIcon } from "@phosphor-icons/react/GlobeHemisphereWest";
@@ -64,20 +64,21 @@ function BackIcon({ className }: { className: string | undefined }) {
   return <CaretLeftIcon className={className} weight="bold" />;
 }
 
-export default function SettingsRoute() {
+export default function SettingsRoute({manager = false}: {manager?: boolean}) {
+  const surface=useConsoleScope();
   const location = useLocation();
   const isWide = useMediaQuery("(min-width: 48rem)");
   const { setDisableVideoFocusTrap } = useUiStore();
   const { isFailsafeMode, reason: failsafeReason } = useFailsafeModeStore();
   const isNativeDisabled = isFailsafeMode && failsafeReason === "native";
   // Existing firmware exposes getVNCState without advertising a VNC capability.
-  const vncAvailable = useVncState().state !== null;
+  const vncAvailable = useVncState(!routerKVMProfile).state !== null;
   const osServices = useCapability("os_services");
   const appVersion = useDeviceStore(state => state.appVersion);
-  const offered = useDeviceStore(state => state.capabilities);
+
   const updateAvailable = useUpdateStore(state => state.updateAvailable);
   const contentRef = useRef<HTMLDivElement>(null);
-  const section = location.pathname.split("/settings/")[1]?.replace(/\/$/, "") ?? "";
+  const section = location.pathname.split(manager ? "/manager/" : "/settings/")[1]?.replace(/\/$/, "") ?? "";
   const [panels, setPanels] = useState<Record<string, SettingsPanelLink[]>>({});
   const announcePanels = useCallback(
     (links: SettingsPanelLink[]) => {
@@ -109,7 +110,7 @@ export default function SettingsRoute() {
     icon: GlobeHemisphereWestIcon,
   };
   const provider = remoteAccessProviders().find(item => item.to === section);
-  const clusters: SettingsDestination[][] = [
+  const stockClusters: SettingsDestination[][] = [
     [
       {
         to: "general",
@@ -194,12 +195,32 @@ export default function SettingsRoute() {
     ],
   ];
 
+  const owner=surface?.principal?.role === "owner";
+  const clusters: SettingsDestination[][] = !routerKVMProfile ? stockClusters : manager ? [
+    [{to:"general",label:"Installation",icon:JetKVMMarkIcon}],
+    [{to:"security",label:"Security & sessions",icon:AccessIcon},
+     {to:"access",label:"Agents and API",icon:AgentsIcon},
+     {to:"mqtt",label:"MQTT connection",icon:MqttIcon},
+     ...(surface?.capabilities?.includes("view_only_vnc") ? [{to:"vnc",label:"Legacy VNC",icon:VncIcon}] : []),
+     {to:"diagnostics",label:"Diagnostics",icon:DeveloperIcon}],
+  ] : [
+    [{to:"general",label:"This KVM",icon:TargetIcon}],
+    [...(owner ? [
+       {to:"targets",label:"Hardware & network",icon:NetworkIcon},
+       {to:"mqtt",label:"Home Assistant",icon:MqttIcon},
+       {to:"macros",label:"Keyboard macros",icon:MacrosIcon},
+     ] : []),
+     ...(owner ? [{to:"video",label:m.settings_video(),icon:VideoIcon}] : []),
+     {to:"appearance",label:m.settings_appearance(),icon:AppearanceIcon},
+     ...(owner ? [{to:"developer",label:"Console activity",icon:DeveloperIcon}] : [])],
+  ];
   const atMenu = section === "";
 
   if (atMenu && isWide) return <Navigate to="general" replace />;
 
+  const heading=manager?"Manager settings":m.action_bar_settings();
   const close = (size: "XS" | "SM") => (
-    <LinkButton to=".." size={size} theme="blank" LeadingIcon={CloseIcon} aria-label={m.close()} />
+    <LinkButton to={manager ? "/" : ".."} size={size} theme="blank" LeadingIcon={CloseIcon} aria-label={m.close()} />
   );
 
   const active =
@@ -212,7 +233,7 @@ export default function SettingsRoute() {
   return (
     <div className="pointer-events-auto relative mx-auto flex h-dvh w-full max-w-[920px] overflow-hidden bg-column text-left text-ink md:h-[min(860px,calc(100dvh-4rem))] md:rounded-2xl md:shadow-panel">
       <nav
-        aria-label={m.action_bar_settings()}
+        aria-label={heading}
         className={cx(
           "w-full shrink-0 flex-col overflow-y-auto bg-surface select-none md:flex md:w-[232px] md:border-r md:border-line",
           atMenu ? "flex" : "hidden",
@@ -220,15 +241,13 @@ export default function SettingsRoute() {
       >
         <div className="flex h-14 shrink-0 items-center justify-between pr-3 pl-5">
           <h2 className="text-[17px] leading-6 font-semibold tracking-[-0.01em] md:text-base">
-            {m.action_bar_settings()}
+            {heading}
           </h2>
           <div className="md:hidden">{close("SM")}</div>
         </div>
 
         <SettingsSidebar
-          clusters={routerKVMProfile ? clusters.map(group =>
-            group.filter(d => routerKVMAllowsSettings(d.to, offered))
-          ).filter(group => group.length > 0) : clusters}
+          clusters={clusters}
           active={provider ? remoteAccess.to : active?.to}
           panels={panels}
           list={!isWide}
@@ -242,7 +261,7 @@ export default function SettingsRoute() {
             size="SM"
             theme="blank"
             LeadingIcon={BackIcon}
-            text={provider ? remoteAccess.label : m.action_bar_settings()}
+            text={provider ? remoteAccess.label : heading}
           />
           {close("SM")}
         </div>
