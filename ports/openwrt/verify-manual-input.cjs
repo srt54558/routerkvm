@@ -80,9 +80,7 @@ const assert = require("node:assert/strict"),
       let dir = process.env.INPUT_SHOTS;
       if (dir) {
         fs.mkdirSync(dir, { recursive: true });
-        await p.waitForTimeout(500); // Wait for upstream sheet/portal paint before saving evidence.
         await p.screenshot({
-          animations: "disabled",
           path: path.join(dir, (phone ? "phone" : "desktop") + "-" + n + ".png"),
         });
       }
