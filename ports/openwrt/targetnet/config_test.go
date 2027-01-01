@@ -100,3 +100,36 @@ func TestIdentityUsesPersistedDeviceID(t *testing.T) {
 		t.Fatal("wrong owner group accepted")
 	}
 }
+
+func TestStaticIPPlanValidation(t *testing.T) {
+	store, err := targets.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plat := Platform{Interface: "br-lan", MgmtIP: netip.MustParseAddr("10.20.10.1"), Subnet: netip.MustParsePrefix("10.20.10.0/24")}
+	for _, tc := range []struct {
+		name  string
+		ips   map[string]string
+		valid bool
+	}{
+		{"valid", map[string]string{"default": "10.20.10.14"}, true},
+		{"other subnet", map[string]string{"default": "10.20.11.14"}, false},
+		{"management", map[string]string{"default": "10.20.10.1"}, false},
+		{"network", map[string]string{"default": "10.20.10.0"}, false},
+		{"broadcast", map[string]string{"default": "10.20.10.255"}, false},
+		{"ipv6", map[string]string{"default": "::1"}, false},
+		{"unknown slot", map[string]string{"unknown": "10.20.10.14"}, false},
+		{"duplicate", map[string]string{"default": "10.20.10.14", "other": "10.20.10.14"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &NetConfig{Enabled: true, Slots: []string{"default", "other"}, Ports: []int{443}, StaticIPs: tc.ips}
+			p, err := BuildPlan(cfg, plat, store.Snapshot(), "device")
+			if (err == nil) != tc.valid {
+				t.Fatalf("plan error: %v", err)
+			}
+			if tc.valid && (len(p.Slots) != 1 || p.Slots[0].StaticIP != "10.20.10.14") {
+				t.Fatalf("unexpected plan: %+v", p)
+			}
+		})
+	}
+}

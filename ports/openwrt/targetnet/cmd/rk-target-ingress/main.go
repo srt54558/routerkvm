@@ -48,8 +48,12 @@ func slotInPlan(p targetnet.Plan, slot string) (targetnet.PlanSlot, bool) {
 // validAddress rejects the management address and any gateway present in the
 // namespace routing table, as well as subnet endpoints and non-LAN addresses.
 func validAddress(p targetnet.Plan, slot, raw string) (netip.Addr, error) {
-	if _, ok := slotInPlan(p, slot); !ok {
+	planned, ok := slotInPlan(p, slot)
+	if !ok {
 		return netip.Addr{}, errors.New("slot not in enabled plan")
+	}
+	if planned.StaticIP != "" && raw != planned.StaticIP {
+		return netip.Addr{}, errors.New("address differs from static slot configuration")
 	}
 	ip, err := netip.ParseAddr(raw)
 	lan := p.Plat.Subnet
@@ -386,6 +390,14 @@ func run(args []string) int {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
+		}
+		for _, slot := range p.Slots {
+			if slot.StaticIP != "" {
+				if _, err := validAddress(p, slot.Slot, slot.StaticIP); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					return 1
+				}
+			}
 		}
 		fmt.Print(targetnet.FormatPlan(p))
 		return 0

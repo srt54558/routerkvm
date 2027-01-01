@@ -116,8 +116,8 @@ fi
 prefix=${cidr#*/}
 number "$prefix" && [ "$prefix" -le 30 ] || exit 1
 [ -d "/sys/class/net/$bridge/bridge" ] || { log 'management interface is not a bridge'; exit 1; }
-while read -r tag slot mac host ns hostmac hostname extra <&3; do
-    [ "$tag" = slot ] && valid_slot "$slot" && valid_name "$host" && valid_name "$ns" && [ "$hostname" = "$slot-kvm" ] && [ -z "$extra" ] || exit 1
+while read -r tag slot mac host ns hostmac hostname staticip extra <&3; do
+    [ "$tag" = slot ] && valid_slot "$slot" && valid_name "$host" && valid_name "$ns" && [ "$hostname" = "$slot-kvm" ] && [ -n "$staticip" ] && [ -z "$extra" ] || exit 1
     # ip netns add and link add must both fail rather than reuse an existing object.
     [ ! -e "/var/run/netns/$ns" ] && [ ! -L "/var/run/netns/$ns" ] && [ ! -e "/sys/class/net/$host" ] || { log "slot $slot conflicts with an existing resource"; exit 1; }
     ip netns add "$ns" || exit 1
@@ -135,8 +135,12 @@ while read -r tag slot mac host ns hostmac hostname extra <&3; do
     ip link set dev "$host" up || exit 1
     ip -n "$ns" link set dev lo up || exit 1
     ip -n "$ns" link set dev "$ns" up || exit 1
-    RK_TARGET_SLOT=$slot RK_TARGET_IF=$ns RK_TARGET_PREFIX=$prefix ip netns exec "$ns" udhcpc -f -B -i "$ns" -x "hostname:$hostname" -s "$HOOK" &
-    dhcp=$!
+    if [ "$staticip" = - ]; then
+        RK_TARGET_SLOT=$slot RK_TARGET_IF=$ns RK_TARGET_PREFIX=$prefix ip netns exec "$ns" udhcpc -f -B -i "$ns" -x "hostname:$hostname" -s "$HOOK" &
+        dhcp=$!
+    else
+        RK_TARGET_SLOT=$slot RK_TARGET_IF=$ns RK_TARGET_PREFIX=$prefix interface=$ns ip=$staticip ip netns exec "$ns" "$HOOK" bound || exit 1
+    fi
     write_state || exit 1
     ip netns exec "$ns" "$INGRESS" serve "$slot" &
     proxy=$!
@@ -148,7 +152,7 @@ while :; do
     for state in "$WORK"/slots/*.state; do
         [ -e "$state" ] || continue
         read -r s n i h x d p < "$state" || exit 1
-        kill -0 "$d" 2>/dev/null && kill -0 "$p" 2>/dev/null || { log "slot $s process exited"; exit 1; }
+        { [ "$d" = - ] || kill -0 "$d" 2>/dev/null; } && kill -0 "$p" 2>/dev/null || { log "slot $s process exited"; exit 1; }
     done
     sleep 2 & wait $!
 done

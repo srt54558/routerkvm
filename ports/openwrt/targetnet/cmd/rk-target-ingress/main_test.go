@@ -33,6 +33,13 @@ func TestValidateAddress(t *testing.T) {
 			t.Errorf("%q %q: %v", tc.slot, tc.ip, err)
 		}
 	}
+	p.Slots[0].StaticIP = "192.168.241.22"
+	if _, err := validAddress(p, "default", "192.168.241.23"); err == nil {
+		t.Fatal("accepted different address for static slot")
+	}
+	if _, err := validAddress(p, "default", "192.168.241.22"); err != nil {
+		t.Fatalf("rejected configured static address: %v", err)
+	}
 	t.Setenv("router", "192.168.241.22 192.168.241.23")
 	if _, err := validAddress(p, "default", "192.168.241.22"); err == nil {
 		t.Fatal("accepted DHCP gateway")

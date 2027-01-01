@@ -4,6 +4,7 @@ package targetnet
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,15 +42,17 @@ const (
 // NetConfig is the exact opt-in schema accepted at /opt/routerkvm/config/target-net.json.
 // Unknown fields and duplicate slots/ports are rejected.
 type NetConfig struct {
-	Enabled bool
-	Slots   []string
-	Ports   []int
+	Enabled   bool
+	Slots     []string
+	Ports     []int
+	StaticIPs map[string]string
 }
 
 type netConfigFile struct {
-	Enabled *bool    `json:"enabled"`
-	Slots   []string `json:"slots"`
-	Ports   []int    `json:"ports"`
+	Enabled   *bool             `json:"enabled"`
+	Slots     []string          `json:"slots"`
+	Ports     []int             `json:"ports"`
+	StaticIPs map[string]string `json:"static_ips"`
 }
 
 func (c *NetConfig) validate() error {
@@ -62,6 +65,14 @@ func (c *NetConfig) validate() error {
 			return errors.New("invalid or duplicate target-net slot")
 		}
 		seen[s] = true
+	}
+	addresses := map[netip.Addr]bool{}
+	for slot, raw := range c.StaticIPs {
+		ip, err := netip.ParseAddr(raw)
+		if !seen[slot] || err != nil || !ip.Is4() || ip.String() != raw || addresses[ip] {
+			return errors.New("invalid or duplicate static IP or unconfigured slot")
+		}
+		addresses[ip] = true
 	}
 	if len(c.Ports) != 1 || c.Ports[0] != TargetPort {
 		return errors.New("target-net supports port 443 only")
@@ -119,7 +130,7 @@ func ReadNetConfig(path string, requiredUID, requiredGID uint32) (*NetConfig, bo
 	if raw.Enabled == nil || raw.Slots == nil || raw.Ports == nil {
 		return nil, false, errors.New("target-net config requires enabled, slots and ports")
 	}
-	c := &NetConfig{Enabled: *raw.Enabled, Slots: append([]string{}, raw.Slots...), Ports: append([]int{}, raw.Ports...)}
+	c := &NetConfig{Enabled: *raw.Enabled, Slots: append([]string{}, raw.Slots...), Ports: append([]int{}, raw.Ports...), StaticIPs: raw.StaticIPs}
 	if err := c.validate(); err != nil {
 		return nil, false, err
 	}
@@ -277,6 +288,7 @@ type PlanSlot struct {
 	NSIF     string
 	HostMAC  string
 	Hostname string
+	StaticIP string
 }
 
 type Plan struct {
@@ -319,6 +331,19 @@ func BuildPlan(cfg *NetConfig, plat Platform, state targets.State, deviceID stri
 	}
 	if err := cfg.validate(); err != nil {
 		return Plan{}, err
+	}
+	for _, raw := range cfg.StaticIPs {
+		ip, _ := netip.ParseAddr(raw)
+		lan := plat.Subnet
+		if !lan.IsValid() || !lan.Addr().Is4() || lan.Bits() > 30 || !lan.Contains(ip) || ip == plat.MgmtIP || ip == lan.Masked().Addr() {
+			return Plan{}, errors.New("static IP outside usable management LAN")
+		}
+		b := lan.Masked().Addr().As4()
+		v := ip.As4()
+		mask := ^uint32(0) << uint(32-lan.Bits())
+		if binary.BigEndian.Uint32(v[:]) == binary.BigEndian.Uint32(b[:])|^mask {
+			return Plan{}, errors.New("static IP is broadcast")
+		}
 	}
 	out.Enabled = true
 	previews, err := targets.Plan(deviceID, state)
@@ -371,7 +396,7 @@ func BuildPlan(cfg *NetConfig, plat Platform, state targets.State, deviceID stri
 			}
 		}
 		out.Slots = append(out.Slots, PlanSlot{
-			Slot: e.Slot, MAC: e.MAC, HostIF: e.BridgePeer, NSIF: nsif, HostMAC: hostmac, Hostname: e.Hostname,
+			Slot: e.Slot, MAC: e.MAC, HostIF: e.BridgePeer, NSIF: nsif, HostMAC: hostmac, Hostname: e.Hostname, StaticIP: cfg.StaticIPs[slot],
 		})
 	}
 	return out, nil
@@ -388,7 +413,11 @@ func FormatPlan(p Plan) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "config enabled %s %s %s %s %d\n", p.Plat.Interface, p.Plat.Subnet.Masked().String(), mgmtCIDR, mgmt, p.Port)
 	for _, s := range p.Slots {
-		fmt.Fprintf(&b, "slot %s %s %s %s %s %s\n", s.Slot, s.MAC, s.HostIF, s.NSIF, s.HostMAC, s.Hostname)
+		address := s.StaticIP
+		if address == "" {
+			address = "-"
+		}
+		fmt.Fprintf(&b, "slot %s %s %s %s %s %s %s\n", s.Slot, s.MAC, s.HostIF, s.NSIF, s.HostMAC, s.Hostname, address)
 	}
 	return b.String()
 }
