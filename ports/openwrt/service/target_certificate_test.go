@@ -42,6 +42,10 @@ func TestTargetCertificatePersistenceAndLeaseChange(t *testing.T) {
 	if err := changed.pair.Leaf.VerifyHostname(ip.String()); err == nil {
 		t.Fatal("stale IP remains in certificate")
 	}
+	restored, err := (&targetCertificates{dir: dir}).certificate("default", ip, now)
+	if err != nil || !bytes.Equal(restored.pem, first.pem) {
+		t.Fatalf("address rollback changed approved certificate: %v", err)
+	}
 	if _, err := a.certificate("../escape", ip, now); err == nil {
 		t.Fatal("invalid slot accepted")
 	}

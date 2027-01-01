@@ -59,34 +59,32 @@ func (s *targetCertificates) certificate(slot string, ip netip.Addr, now time.Ti
 		return targetCertificate{}, errors.New("unsafe target certificate owner")
 	}
 	file := filepath.Join(s.dir, slot+".pem")
-	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err == nil {
-		st, e := f.Stat()
-		if e != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 || st.Size() > 16384 {
-			f.Close()
-			return targetCertificate{}, errors.New("unsafe target certificate file")
-		}
-		stat, ok := st.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != uint32(os.Geteuid()) {
-			f.Close()
-			return targetCertificate{}, errors.New("unsafe target certificate owner")
-		}
-		data, e := io.ReadAll(io.LimitReader(f, 16385))
-		f.Close()
-		if e != nil {
-			return targetCertificate{}, e
-		}
-		cert, e := parseTargetCertificate(data, ip, now)
-		if e == nil {
+	current, err := readPrivateCertificate(file)
+	if err != nil && !os.IsNotExist(err) {
+		return targetCertificate{}, err
+	}
+	if len(current) > 0 {
+		if cert, e := parseTargetCertificate(current, ip, now); e == nil {
 			return cert, nil
 		}
-		// Only renew a structurally valid self-signed certificate. Corrupt or
-		// substituted key material is an error, not an invitation to overwrite it.
-		if _, e = parseTargetCertificate(data, netip.Addr{}, now); e != nil {
+		if _, e := parseTargetCertificate(current, netip.Addr{}, now); e != nil {
 			return targetCertificate{}, e
 		}
-	} else if !os.IsNotExist(err) {
-		return targetCertificate{}, err
+		// During an address trial keep the previous IP's original pin. If
+		// that address comes back, serve the cached pair without rewriting
+		// either file. Never retain more than one previous pair per slot.
+		prior, e := readPrivateCertificate(file + ".previous")
+		if e != nil && !os.IsNotExist(e) {
+			return targetCertificate{}, e
+		}
+		if len(prior) > 0 {
+			if cert, e := parseTargetCertificate(prior, ip, now); e == nil {
+				return cert, nil
+			}
+			if _, e := parseTargetCertificate(prior, netip.Addr{}, now); e != nil {
+				return targetCertificate{}, e
+			}
+		}
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -106,9 +104,38 @@ func (s *targetCertificates) certificate(slot string, ip netip.Addr, now time.Ti
 		return targetCertificate{}, err
 	}
 	data := append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})...)
+	if len(current) > 0 {
+		if err := s.storePrivateCertificate(file+".previous", current); err != nil {
+			return targetCertificate{}, err
+		}
+	}
+	if err := s.storePrivateCertificate(file, data); err != nil {
+		return targetCertificate{}, err
+	}
+	return parseTargetCertificate(data, ip, now)
+}
+
+func readPrivateCertificate(file string) ([]byte, error) {
+	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 || st.Size() < 1 || st.Size() > 16384 {
+		return nil, errors.New("unsafe target certificate file")
+	}
+	stat, ok := st.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != uint32(os.Geteuid()) {
+		return nil, errors.New("unsafe target certificate owner")
+	}
+	return io.ReadAll(io.LimitReader(f, 16385))
+}
+
+func (s *targetCertificates) storePrivateCertificate(file string, data []byte) error {
 	tmp, err := os.CreateTemp(s.dir, ".target-cert-*")
 	if err != nil {
-		return targetCertificate{}, err
+		return err
 	}
 	name := tmp.Name()
 	defer os.Remove(name)
@@ -125,18 +152,18 @@ func (s *targetCertificates) certificate(slot string, ip netip.Addr, now time.Ti
 		err = os.Rename(name, file)
 	}
 	if err != nil {
-		return targetCertificate{}, err
+		return err
 	}
 	if d, e := os.Open(s.dir); e == nil {
 		e = d.Sync()
 		_ = d.Close()
 		if e != nil {
-			return targetCertificate{}, e
+			return e
 		}
 	} else {
-		return targetCertificate{}, e
+		return e
 	}
-	return parseTargetCertificate(data, ip, now)
+	return nil
 }
 
 // An invalid IP asks for structural validation only, allowing an expired or
