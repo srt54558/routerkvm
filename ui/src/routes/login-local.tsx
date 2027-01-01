@@ -142,7 +142,7 @@ export default function LoginLocalRoute() {
       )}
       <Fieldset>
         <Form method="POST" className="space-y-4">
-          {import.meta.env.VITE_ROUTERKVM_VIEW_ONLY==="1" && surface==="console" && <><Button size="SM" theme="blank" text={delegated?"Use owner sign-in":"Use a console access ID"} onClick={()=>{setDelegated(!delegated);setShowFactor(false);}}/>{delegated&&<InputFieldWithLabel label="Access ID" name="accessId" autoComplete="username" required size="LG"/>}</>}
+          {import.meta.env.VITE_ROUTERKVM_VIEW_ONLY==="1" && surface==="console" && <><Button size="SM" theme="blank" text={delegated?"Use owner sign-in":"Use separate console access"} onClick={()=>{setDelegated(!delegated);setShowFactor(false);}}/>{delegated&&<InputFieldWithLabel label="Access name or ID" name="accessId" autoComplete="username" required size="LG"/>}</>}
           <InputFieldWithLabel
             label={m.login_password_label()}
             type={showPassword ? "text" : "password"}

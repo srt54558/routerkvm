@@ -4,6 +4,20 @@
 let tabMemory:string|null=null;
 export function clearTargetSelection(){tabMemory=null;try{sessionStorage.removeItem(selectionKey)}catch{/* optional */}}
 export const selectionKey="routerkvm-view-selection";
+// A bare URL on a dedicated IP already identifies its KVM. Never guess the
+// legacy "default" slot on a secondary listener or reuse another slot's tab state.
+export function bindConsoleTarget(slot:string,monitor:string,search:string):boolean{
+ const q=new URLSearchParams(search);
+ if(q.has("slot")!==q.has("monitor"))return false;
+ if(q.has("slot") && (q.getAll("slot").length!==1||q.get("slot")!==slot))return false;
+ if(q.has("monitor")&&(q.getAll("monitor").length!==1||!q.get("monitor")))return false;
+ let previous=tabMemory;try{previous=sessionStorage.getItem(selectionKey)??previous}catch{/* optional */}
+ const stored=parseTarget("",previous);
+ const selected={slot,monitor:q.get("monitor")||(stored.slot===slot&&stored.monitor?stored.monitor:monitor)};
+ tabMemory=JSON.stringify(selected);
+ try{sessionStorage.setItem(selectionKey,tabMemory)}catch{/* optional */}
+ return true;
+}
 export function parseTarget(search:string,previous?:string|null):{slot:string;monitor:string}{
  const q=new URLSearchParams(search);if(q.has("slot")||q.has("monitor")){
  return {slot:q.getAll("slot").length===1?q.get("slot")!:"",monitor:q.getAll("monitor").length===1?q.get("monitor")!:""};

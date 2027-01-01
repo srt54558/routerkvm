@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@components/Button";
 import { ConfirmDialog } from "@components/ConfirmDialog";
 import { InlineError } from "@components/InlineError";
+import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
@@ -54,9 +55,20 @@ export function CommandAuditPanel() {
       setBusy(false);
     }
   }
+  const [slotFilter, setSlotFilter] = useState(""),
+    [actorFilter, setActorFilter] = useState("");
+  const displayed = rows.filter(
+    v => (!slotFilter || v.slot === slotFilter) && (!actorFilter || v.actor === actorFilter),
+  );
+  const options = (xs: string[], caption: string) => [
+    { value: "", label: caption },
+    ...Array.from(new Set(xs.filter(Boolean)))
+      .sort()
+      .map(v => ({ value: v, label: v })),
+  ];
   function download() {
     const url = URL.createObjectURL(
-        new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" }),
+        new Blob([JSON.stringify(displayed, null, 2)], { type: "application/json" }),
       ),
       a = document.createElement("a");
     a.href = url;
@@ -100,9 +112,31 @@ export function CommandAuditPanel() {
           description="Stored in memory until the app restarts."
           action={{ text: "Refresh", onClick: () => void refresh() }}
         >
-          {rows.length ? (
+          <div className="flex flex-wrap gap-2">
+            <Select
+              size="SM"
+              aria-label="Filter by KVM"
+              value={slotFilter}
+              onChange={setSlotFilter}
+              options={options(
+                rows.map(v => v.slot),
+                "All KVMs",
+              )}
+            />
+            <Select
+              size="SM"
+              aria-label="Filter by actor"
+              value={actorFilter}
+              onChange={setActorFilter}
+              options={options(
+                rows.map(v => v.actor),
+                "All actors",
+              )}
+            />
+          </div>
+          {displayed.length ? (
             <ol className="max-h-80 divide-y divide-line overflow-y-auto">
-              {[...rows].reverse().map(row => (
+              {[...displayed].reverse().map(row => (
                 <li key={row.seq} className="py-2">
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-[13px] font-medium break-all text-ink">
@@ -124,14 +158,14 @@ export function CommandAuditPanel() {
             <Button
               size="SM"
               theme="light"
-              text="Export JSON"
-              disabled={!rows.length}
+              text="Export shown events"
+              disabled={!displayed.length}
               onClick={download}
             />
             <Button
               size="SM"
               theme="blank"
-              text="Clear history"
+              text="Clear all history"
               disabled={!rows.length}
               onClick={() => setClear(true)}
             />

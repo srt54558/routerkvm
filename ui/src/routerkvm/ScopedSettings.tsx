@@ -4,6 +4,7 @@ import { Navigate, Outlet, useLoaderData } from "react-router";
 import { Button, LinkButton } from "@components/Button";
 import { CopyField } from "@components/CopyField";
 import { InlineError } from "@components/InlineError";
+import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
@@ -122,8 +123,6 @@ function OwnerSecurity() {
     </>
   );
 }
-import { Select } from "@components/Select";
-
 export function ManagerPage({
   section,
 }: {
@@ -161,7 +160,17 @@ export function ManagerPage({
     case "mqtt":
       return <Broker />;
     case "diagnostics":
-      return <Diagnostics />;
+      return (
+        <>
+          <Diagnostics />
+          <SettingsSection title="App recovery">
+            <SettingsItem
+              title="Installation backup"
+              description="Before a signed app migration, the installer saves a root-private backup on the router. No owner passwords or tokens are exported from this page. The installer does not silently restore an older identity or address. Use the backup and rollback notes from the installation if recovery is needed."
+            />
+          </SettingsSection>
+        </>
+      );
     case "vnc":
       return meta?.capabilities?.includes("view_only_vnc") ? (
         <VNC />

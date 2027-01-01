@@ -1132,9 +1132,10 @@ export default function WebRTCVideo({
     routerKVM: routerKVMProfile,
     manualControl: manualReady,
   });
+  const resetViewport = viewport.reset;
   useEffect(() => {
-    if (isOcrMode) viewport.reset();
-  }, [isOcrMode, viewport.reset]);
+    if (isOcrMode) resetViewport();
+  }, [isOcrMode, resetViewport]);
 
   // Conditionally set the filter style so we don't fallback to software rendering if these values are default of 1.0
   const videoStyle = useMemo(() => {

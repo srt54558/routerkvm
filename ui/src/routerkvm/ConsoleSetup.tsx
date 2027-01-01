@@ -129,13 +129,23 @@ export default function ConsoleSetup({
   }
   return (
     <FlowPage
-      title={step === 0 ? (original ? "Set up your KVM" : "Add a KVM") : "Pair its USB ports"}
+      title={
+        step === 0
+          ? original
+            ? "Set up your KVM"
+            : "Add a KVM"
+          : step === 1
+            ? "Pair its USB ports"
+            : "Review this KVM"
+      }
       description={
         step === 0
           ? "Give the console a name you will recognize in your router’s client list."
-          : "Choose the connections for this computer. You can also pair them later."
+          : step === 1
+            ? "Choose the connections for this computer. You can also pair them later."
+            : "Check the identity and connections before saving."
       }
-      step={{ current: step, total: 2 }}
+      step={{ current: step, total: 3 }}
     >
       {error && (
         <InlineError text={error} onRetry={!registry ? () => retry(x => x + 1) : undefined} />
@@ -148,7 +158,7 @@ export default function ConsoleSetup({
           value={name}
           onChange={e => setName(e.target.value)}
         />
-      ) : (
+      ) : step === 1 ? (
         <SettingsSection
           title="Physical connections"
           footer="Each computer has its own address. Add a second monitor for the same computer in its console settings."
@@ -172,27 +182,43 @@ export default function ConsoleSetup({
             />
           </SettingsItem>
         </SettingsSection>
+      ) : (
+        <SettingsSection title={name.trim()}>
+          <SettingsItem
+            title="Dedicated address"
+            description={
+              original
+                ? "Keep the current address and permanent MAC"
+                : "Automatic (DHCP), with a permanent MAC for router reservations"
+            }
+          />
+          <SettingsItem title="HDMI capture" description={capture?.path || "Not paired yet"} />
+          <SettingsItem
+            title="Keyboard and mouse bridge"
+            description={hid?.path || "Not paired yet"}
+          />
+        </SettingsSection>
       )}
       <p className="text-sm text-ink-subtle">
         {original
-          ? "Existing network settings are preserved."
+          ? "Existing address, identity and grants are preserved. For a different owner or trust boundary, retire this KVM and create another."
           : "A new KVM requests an address using DHCP. You can reserve its permanent MAC in your router or set a static IP in Network."}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button
           size="SM"
           theme="primary"
-          text={step === 0 ? "Continue" : original ? "Save console" : "Add console"}
+          text={step < 2 ? "Continue" : original ? "Save console" : "Add console"}
           disabled={!registry || !name.trim() || !!parked || saving}
           loading={saving}
-          onClick={() => (step === 0 ? setStep(1) : void save())}
+          onClick={() => (step < 2 ? setStep(step + 1) : void save())}
         />
         <Button
           size="SM"
           theme="light"
           text={step === 0 ? "Cancel" : "Back"}
           disabled={saving}
-          onClick={() => (step === 0 ? onClose() : setStep(0))}
+          onClick={() => (step === 0 ? onClose() : setStep(step - 1))}
         />
       </div>
       {original && step === 0 && (

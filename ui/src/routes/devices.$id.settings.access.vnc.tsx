@@ -18,7 +18,7 @@ import { m } from "@localizations/messages.js";
 const portable = import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1";
 const passwordMaxLength = portable ? 72 : 8;
 const portableDescription =
-  "Optional, off by default. Your browser console works without VNC. Enable this only to use a standalone VNC viewer, view-only over an SSH tunnel. Requires a VNC viewer supporting VeNCrypt X509Plain and Tight JPEG. Verify the TLS certificate; use a separate 12–72 character VNC password.";
+  "Optional, off by default. Legacy compatibility for the original KVM’s primary monitor only. Every browser console works without VNC. Enable this only to use a standalone VNC viewer, view-only over an SSH tunnel. Requires a VNC viewer supporting VeNCrypt X509Plain and Tight JPEG. Verify the TLS certificate; use a separate 12–72 character VNC password.";
 const valueText = "text-sm leading-5 text-ink-muted md:text-[13px]";
 
 function viewerDetail(viewer: VncViewer) {

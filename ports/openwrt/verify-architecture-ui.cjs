@@ -46,13 +46,14 @@ async function check(browser,width,before=false){
   assert.equal(await form.getAttribute("method"),"post");assert.equal(await form.getAttribute("rel"),"noopener");assert.equal(await form.locator('[name=slot]').inputValue(),slot);
   assert.equal(await page.getByRole("link",{name:"Open directly"}).getAttribute("href"),"https://"+ip+"/");
   await page.getByRole("link",{name:"Manager settings"}).click();
-  await page.goto(manager+"/manager/security");await button("Grant access").click();
+  await page.locator('a[href="/manager/security"]:visible').first().click();await button("Grant access").click();
   await page.getByLabel("Access label").fill("Bench viewer");await page.getByLabel("Separate console password").fill("SyntheticPass123");await page.getByLabel("Current owner password").fill("SyntheticOwner123");
   await page.getByRole("dialog").getByRole("button",{name:/grant|create/i}).click();
   await page.getByText("Console access created",{exact:true}).waitFor();await button("Done").click();await page.getByText("Bench viewer",{exact:true}).waitFor();await shot("security");
   assert.ok(!requests.some(([s,,p])=>s==="manager"&&["/flint/open","/flint/video.ws","/flint/screenshot.jpg"].includes(p)));
   await page.goto(dedicated+"/settings/general");await page.getByText("KVM ID",{exact:true}).waitFor();await shot("console");
-  assert.equal(await page.getByRole("link",{name:"Manager settings"}).getAttribute("href"),manager+"/manager");
+  assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem("routerkvm-view-selection")).slot),slot);
+  assert.equal(await page.getByRole("link",{name:"Open manager"}).getAttribute("href"),manager+"/manager");
   role="view";await page.goto(dedicated+"/settings/general");await page.getByText("Console viewer",{exact:true}).waitFor();assert.equal(await page.getByText("Name, hardware & network",{exact:true}).count(),0);
   await page.goto(dedicated+"/settings/mqtt");await page.getByText("Console viewer",{exact:true}).waitFor();assert.equal(await page.getByText("Manager settings",{exact:true}).count(),0);
   assert.deepEqual(errors,[]);console.log("PASS",width,"manager directory, scoped handoff form, new grant, dedicated identity, viewer route boundary");

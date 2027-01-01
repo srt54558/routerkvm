@@ -344,11 +344,17 @@ const devRoutes: RouteObject[] = import.meta.env.DEV
     ]
   : [];
 
-async function loadSurface() {
+async function loadSurface(requestURL?:string) {
   const res = await api.GET("/flint/platform");
   if (res.status === 401) throw redirect(await localLoginPath(res));
   if (!res.ok) throw new Response("This address is unavailable.", { status:res.status });
-  return await res.json() as ConsoleMetadata;
+  const surface=await res.json() as ConsoleMetadata;
+  if(surface.dedicatedTarget && !surface.directoryMode){
+    const {bindConsoleTarget}=await import("@/routerkvm/target-selection");
+    if(!bindConsoleTarget(surface.dedicatedTarget,surface.dedicatedMonitor||"primary",new URL(requestURL||location.href).search))
+      throw new Response("This address is assigned to a different KVM.",{status:404});
+  }
+  return surface;
 }
 
 function RouterKVMHome() {
@@ -375,7 +381,7 @@ if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
         })),
       ]},
       {path:"/",element:<RouterKVMHome/>,loader:async(args,context)=>{
-        const surface=await loadSurface();
+        const surface=await loadSurface(args.request.url);
         if(surface.directoryMode) return {surface};
         if(!surface.dedicatedTarget) throw new Response("This address is not assigned to a KVM.",{status:503});
         const device=await DeviceRoute.loader!(args,context);

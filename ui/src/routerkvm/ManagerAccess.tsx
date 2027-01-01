@@ -20,6 +20,7 @@ type Session = {
   host: string;
   accessId?: string;
   current: boolean;
+  lastActive?: string;
 };
 type Slot = { slot: string; name: string };
 type Operation =
@@ -135,7 +136,15 @@ export function ManagerAccess() {
           <SettingsItem
             key={row.sessionId}
             title={row.slot ? slotName(row.slot) : "Installation manager"}
-            description={row.host + " · " + row.role}
+            description={[
+              row.host,
+              row.role,
+              row.lastActive && Number.isFinite(Date.parse(row.lastActive))
+                ? "Last active " + new Date(row.lastActive).toLocaleString()
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
             badge={row.current ? "This browser" : undefined}
             action={
               !row.current && (
@@ -253,7 +262,7 @@ export function ManagerAccess() {
         cancelText={null}
         confirmText="Done"
         title="Console access created"
-        description="Use this access ID and the separate password at the KVM’s HTTPS address."
+        description="At this KVM’s HTTPS address, use the access label (or this ID) and the separate password."
       >
         <CopyField value={created} />
       </ConfirmDialog>

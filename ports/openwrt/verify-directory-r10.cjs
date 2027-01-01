@@ -61,7 +61,7 @@ async function run(browser, w, old=false) {
  assert.equal(net.staticIP,"10.20.10.14");assert.equal(net.mac,"02:11:22:33:44:55");
  await page.goto(origin);await button("Add KVM").click();
  await page.getByLabel("KVM name").fill("Bench");await button("Continue").click();await shot("pairing");
- await button("Add console").click();await page.getByText("bench",{exact:true}).waitFor();
+ await button("Continue").click();await page.getByText("Review this KVM",{exact:true}).waitFor();await button("Add console").click();await page.getByText("bench",{exact:true}).waitFor();
  assert.equal(reg.profiles.length,2);assert.equal(reg.profiles[0].name,"Studio PC");assert.equal(reg.profiles[1].name,"Bench");
  await page.goto(origin);await button("Manage Bench").waitFor();assert.equal(await page.getByRole("link",{name:"Open Bench"}).count(),0);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

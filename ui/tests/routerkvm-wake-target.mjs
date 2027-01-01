@@ -169,13 +169,16 @@ async function buildBundle(viewOnly) {
               import { flushSync } from "react-dom";
               import { createBrowserRouter, RouterProvider } from "react-router";
               import ActionBar from "../src/components/ActionBar";
+              import { ConsoleScope } from "../src/routerkvm/ConsoleScope";
               import { useRouterKVMTransport } from "../src/routerkvm/transport";
               let root = null;
               let router = null;
               window.mount = () => {
                 root = createRoot(document.getElementById("root"));
                 router = createBrowserRouter([
-                  { path: "*", element: createElement(ActionBar, { requestFullscreen: async () => {} }) },
+                  { path: "*", element: createElement(ConsoleScope.Provider,
+                    {value:{principal:{role:window.__fixture.role || "owner",slot:"default",sessionId:"fixture"}}},
+                    createElement(ActionBar, { requestFullscreen: async () => {} })) },
                 ]);
                 flushSync(() => root.render(createElement(RouterProvider, { router })));
               };
@@ -261,6 +264,7 @@ async function createPage(bundle, path, fixture) {
       Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get() { return initial.stripWidth; } });
     }
     const state = {
+      role:initial.role ?? "owner",
       targets: initial.targets ?? { profiles: [] },
       presence: initial.presence ?? {},
       presenceDelay: initial.presenceDelay ?? {},
@@ -369,6 +373,16 @@ const targets = {
 };
 
 try {
+  // Console guests cannot trigger or even probe owner-only network presence.
+  for (const role of ["view","control"]) {
+    const {page,errors}=await createPage(routerKVMBundle,"/",{
+      role,targets,presence:{default:{configured:true,state:"offline"}},stripWidth:1280
+    });
+    await page.getByRole("button",{name:"Settings"}).first().waitFor();
+    assert.equal(await page.getByRole("button",{name:"Wake on LAN"}).count(),0);
+    assert.ok(!(await page.evaluate(()=>window.__fixture.requests)).some(q=>q.path==="/routerkvm/integrations/presence"));
+    assert.deepEqual(errors,[]);
+  }
   // An online configured target has no Wake action in either layout.
   for (const width of [1280, 180]) {
     const { page, errors } = await createPage(routerKVMBundle, "/", {

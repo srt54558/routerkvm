@@ -841,6 +841,11 @@ export default function AgentAccessSettings({
   const [connecting, setConnecting] = useState<ConnectKind | null>(null);
   const [revoking, setRevoking] = useState<AgentToken | null>(null);
   const [revokeOpen, setRevokeOpen] = useState(false);
+  const [slotFilter, setSlotFilter] = useState("");
+  const visibleTokens =
+    routerKVMProfile && slotFilter
+      ? tokens.filter(t => t.slots?.includes("*") || t.slots?.includes(slotFilter))
+      : tokens;
   const [connectedToken, setConnectedToken] = useState<string | null>(null);
 
   const connect = (kind: ConnectKind | null) => {
@@ -920,7 +925,31 @@ export default function AgentAccessSettings({
 
       {enabled && tokens.length > 0 && (
         <SettingsSection>
-          {tokens.map(token => (
+          {routerKVMProfile && (
+            <SettingsItem title="Token scope">
+              <Select
+                size="SM"
+                aria-label="Filter tokens by KVM"
+                value={slotFilter}
+                onChange={setSlotFilter}
+                options={[
+                  { value: "", label: "All KVMs" },
+                  ...Array.from(
+                    new Set(
+                      [...addresses.map(a => a.slot), ...tokens.flatMap(t => t.slots || [])].filter(
+                        (s): s is string => !!s && s !== "*",
+                      ),
+                    ),
+                  ).map(s => ({
+                    value: s,
+                    label: addresses.find(a => a.slot === s)?.targetName || s,
+                  })),
+                ]}
+              />
+            </SettingsItem>
+          )}
+          {!visibleTokens.length && <SettingsItem title="No tokens for this KVM" />}
+          {visibleTokens.map(token => (
             <div key={token.id} className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-x-3">
                 <ClientLogo client={clientById(token.client)} />

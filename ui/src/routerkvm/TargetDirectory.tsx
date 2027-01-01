@@ -14,6 +14,7 @@ import { RouterBrand } from "./Brand";
 import ConsoleAddress, { fetchJSON, ipv4 } from "./ConsoleAddress";
 import { useConsoleScope } from "./ConsoleScope";
 import ConsoleSetup from "./ConsoleSetup";
+import TargetSettings from "./TargetSettings";
 
 type Target = {
   slot: string;
@@ -65,6 +66,7 @@ function OwnerSetup() {
 
 export default function TargetDirectory({ onboarding = false }: { onboarding?: boolean }) {
   const scope = useConsoleScope();
+  const [editor, setEditor] = useState<string | null>(null);
   const [targets, setTargets] = useState<Target[] | null>(null);
   const [error, setError] = useState(""),
     [manage, setManage] = useState<string | null>(null);
@@ -158,7 +160,10 @@ export default function TargetDirectory({ onboarding = false }: { onboarding?: b
           <>
             <SettingsSection
               title="Computer"
-              action={{ text: "Edit name & pairing", onClick: () => setSetup(selected.slot) }}
+              action={{
+                text: editor === selected.slot ? "Close settings" : "KVM settings",
+                onClick: () => setEditor(editor === selected.slot ? null : selected.slot),
+              }}
             >
               <SettingsItem
                 title={selected.name}
@@ -179,7 +184,24 @@ export default function TargetDirectory({ onboarding = false }: { onboarding?: b
                 }
               />
             </SettingsSection>
+            {editor === selected.slot && (
+              <TargetSettings key={selected.slot} managerSlot={selected.slot} />
+            )}
             <ConsoleAddress key={selected.slot} slot={selected.slot} manager />
+            <SettingsSection title="KVM lifecycle">
+              <SettingsItem
+                title="Restore or retire this KVM"
+                description="Restore a temporary pairing or permanently retire this identity. The connected computer is not changed."
+                action={
+                  <Button
+                    size="SM"
+                    theme="light"
+                    text="Manage identity"
+                    onClick={() => setSetup(selected.slot)}
+                  />
+                }
+              />
+            </SettingsSection>
             {selected.fingerprint && (
               <SettingsSection
                 title="HTTPS certificate"

@@ -23,17 +23,15 @@ import {
   endpoint,
 } from "./target-model";
 import { currentTarget } from "./target-selection";
-import { Fleet } from "./TargetPreviews";
 import { TargetRecovery } from "./TargetRecovery";
 import { useRouterKVMTransport } from "./transport";
 import { announceTargetSave, useTargetChoices } from "./useTargetChoices";
-export default function TargetSettings() {
+export default function TargetSettings({ managerSlot }: { managerSlot?: string } = {}) {
   const paused = useRouterKVMTransport(s => s.paused);
   const [registry, setRegistry] = useState<Registry | null>(null),
     [inventory, setInventory] = useState<Candidate[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [focus, select] = useState(() => currentTarget().slot),
     [dirty, mark] = useState(false);
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -55,7 +53,9 @@ export default function TargetSettings() {
     void load(c.signal);
     return () => c.abort();
   }, [load]);
-  const p = registry?.profiles.find(x => x.id === focus) ?? registry?.profiles[0];
+  const p = managerSlot
+    ? registry?.profiles.find(x => x.id === managerSlot)
+    : registry?.profiles[0];
   function update(r: Registry) {
     setRegistry(r);
     mark(true);
@@ -80,7 +80,7 @@ export default function TargetSettings() {
       announceTargetSave(saved);
       mark(false);
       setError("");
-      notifications.success("Targets saved");
+      notifications.success("KVM settings saved");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save profiles");
     } finally {
@@ -90,34 +90,12 @@ export default function TargetSettings() {
   return (
     <>
       <SettingsPageHeader
-        title="Targets & monitors"
-        description="Choose which computer each HDMI capture card and input bridge controls."
+        title="KVM settings"
+        description="Name this KVM and pair its monitors and input bridge."
       />
       {error && <InlineError text={error} onRetry={() => void load()} />}
       {registry && p ? (
         <>
-          <SettingsSection title="Target profile">
-            <SettingsItem
-              title="Target"
-              description={
-                p.replaces
-                  ? "Temporary replacement. Removing it restores the saved pairing."
-                  : p.temporary
-                    ? "Temporary profile. Removed when the application restarts."
-                    : registry.profiles.some(t => t.replaces === p.id)
-                      ? "Parked while its temporary replacement is active."
-                      : "Settings below apply to this computer."
-              }
-            >
-              <Select
-                value={p.id}
-                size="SM"
-                aria-label="Target"
-                onChange={select}
-                options={registry.profiles.map(x => ({ value: x.id, label: x.name }))}
-              />
-            </SettingsItem>
-          </SettingsSection>
           <SettingsPanels
             panels={[
               {
@@ -148,7 +126,7 @@ export default function TargetSettings() {
                     <SettingsSection title="Manage consoles">
                       <SettingsItem
                         title="Add or change a computer"
-                        description="To connect a replacement computer, edit this KVM’s USB pairing. Add other KVMs in the management directory."
+                        description="Re-pairing keeps this KVM’s identity and access grants. For a different owner or trust boundary, retire the KVM in the manager and create a new one."
                       />
                     </SettingsSection>
                   </>
@@ -170,20 +148,22 @@ export default function TargetSettings() {
                       title="Physical ports"
                       footer="Pause other open views before changing USB pairing. Pairing is based on the physical port, not the device number."
                     >
-                      <SettingsItem
-                        title="Capture in this tab"
-                        action={
-                          <Button
-                            size="SM"
-                            theme="light"
-                            text={paused ? "Paused" : "Pause for pairing"}
-                            disabled={paused}
-                            onClick={() => {
-                              useRouterKVMTransport.getState().setPaused(true);
-                            }}
-                          />
-                        }
-                      />
+                      {!managerSlot && (
+                        <SettingsItem
+                          title="Capture in this tab"
+                          action={
+                            <Button
+                              size="SM"
+                              theme="light"
+                              text={paused ? "Paused" : "Pause for pairing"}
+                              disabled={paused}
+                              onClick={() => {
+                                useRouterKVMTransport.getState().setPaused(true);
+                              }}
+                            />
+                          }
+                        />
+                      )}
                       <SettingsItem title="Keyboard and mouse bridge">
                         <Pair
                           label="Keyboard and mouse bridge"
@@ -225,7 +205,7 @@ export default function TargetSettings() {
                         <SettingsItem
                           title="Capture port"
                           action={
-                            !dirty ? (
+                            !dirty && !managerSlot ? (
                               <LinkButton
                                 size="SM"
                                 theme="light"
@@ -305,22 +285,13 @@ export default function TargetSettings() {
                   <TargetRecovery key={p.id} slot={p.id} name={p.name} wakeMac={p.wakeMac} />
                 ),
               },
-              {
-                id: "preview",
-                label: "Preview",
-                content: (
-                  <>
-                    <Fleet registry={registry} />
-                  </>
-                ),
-              },
-            ]}
+            ].filter(panel => !managerSlot || ["profile", "pairing"].includes(panel.id))}
           />
           <div className="flex flex-wrap gap-2">
             <Button
               size="SM"
               theme="primary"
-              text="Save profiles"
+              text="Save KVM settings"
               disabled={!dirty}
               loading={busy}
               onClick={() => void save()}
@@ -337,7 +308,7 @@ export default function TargetSettings() {
       ) : (
         !error && (
           <p role="status" className="text-sm text-ink-subtle">
-            Loading targets…
+            Loading KVM settings…
           </p>
         )
       )}
