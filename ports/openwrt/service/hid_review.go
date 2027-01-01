@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	kvm "github.com/jetkvm/kvm"
 	"github.com/jetkvm/kvm/ports/openwrt/hidbridge"
 	"math"
 	"net"
@@ -92,6 +93,21 @@ func (a *app) releaseReviewedInput(id string) {
 		}
 	}
 }
+
+// A bounded grant rechecks the approving browser session on every report.
+// Retain the verified listener audience, not the POST body, cancellation,
+// unrelated cookies, or any target selector from the client.
+func (a *app) reviewOwner(r *http.Request) *http.Request {
+	ctx := context.Background()
+	if t, ok := kvm.OpenWrtTargetFrom(r.Context()); ok {
+		ctx = kvm.WithOpenWrtTarget(ctx, t)
+	}
+	owner := (&http.Request{Header: make(http.Header), TLS: r.TLS, Host: r.Host}).WithContext(ctx)
+	if c, err := r.Cookie(a.core.CookieName(r)); err == nil {
+		owner.AddCookie(c)
+	}
+	return owner
+}
 func (a *app) hidReviewHTTP(w http.ResponseWriter, r *http.Request) bool {
 	if r.URL.Path != "/routerkvm/hid/review" {
 		return false
@@ -108,7 +124,7 @@ func (a *app) hidReviewHTTP(w http.ResponseWriter, r *http.Request) bool {
 	case "GET":
 		if p == nil || p.consumed {
 			grant := a.review.current(slot)
-			if grant != nil && grant.owner != nil && r.Header.Get("Cookie") == grant.owner.Header.Get("Cookie") {
+			if grant != nil && grant.owner != nil && a.reviewOwner(r).Header.Get("Cookie") == grant.owner.Header.Get("Cookie") {
 				grant.lastSeen = time.Now()
 			}
 			j(w, 200, grant)
@@ -155,8 +171,7 @@ func (a *app) hidReviewHTTP(w http.ResponseWriter, r *http.Request) bool {
 			if a.review.leases == nil {
 				a.review.leases = map[string]*navigationLease{}
 			}
-			owner := &http.Request{Header: make(http.Header), TLS: r.TLS}
-			owner.Header.Set("Cookie", r.Header.Get("Cookie"))
+			owner := a.reviewOwner(r)
 			a.review.leases[slot] = &navigationLease{owner: owner, lastSeen: time.Now(), ID: p.ID, Slot: slot, TokenID: p.TokenID, Remaining: 7, Until: time.Now().Add(15 * time.Second), scene: p.scene}
 		}
 		p.consumed = true
