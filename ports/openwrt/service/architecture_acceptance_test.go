@@ -14,6 +14,8 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -66,6 +68,22 @@ func TestArchitectureThreeOrigins(t *testing.T) {
 			dest += ":443"
 		}
 		addresses[dest] = server.Listener.Addr().String()
+	}
+	if os.Getenv("ROUTERKVM_QA_BROWSER_HANDOFF") == "1" {
+		a.dedicated = &targetNetwork{entries: func() ([]targetDirectoryEntry, bool) {
+			return []targetDirectoryEntry{{Slot: "default", IP: first, Fingerprint: "first fixture"}, {Slot: "bench", IP: second, Fingerprint: "second fixture"}}, true
+		}}
+		m, err := json.Marshal(addresses)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner := exec.Command("node", "../qa-handoff-browser.cjs")
+		runner.Env = append(os.Environ(), "ROUTERKVM_QA_LOOPBACK_MAP="+string(m))
+		out, err := runner.CombinedOutput()
+		if err != nil {
+			t.Fatalf("browser: %s (%v)", out, err)
+		}
+		t.Log(string(out))
 	}
 	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pins}, DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		d, ok := addresses[addr]
