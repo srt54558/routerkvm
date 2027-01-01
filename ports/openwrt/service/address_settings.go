@@ -209,9 +209,8 @@ func (a *app) serveAddressSettings(w http.ResponseWriter, r *http.Request) {
 		value, ch, pending = p.Current(slot, inherited, now)
 		outcome = "saved"
 	}
-	name := directoryTargetName(slot, pr.Name, kvm.OpenWrtMetadata())
-	display, _ := kvm.OpenWrtMetadata()["name"].(string)
-	names := targetnet.DHCPNames(state, display)
+	name := pr.Name
+	names := targetnet.DHCPNames(state, "")
 	mac, e := targets.VirtualMAC(identity, slot)
 	if e != nil {
 		http.Error(w, "No stable identity", 503)

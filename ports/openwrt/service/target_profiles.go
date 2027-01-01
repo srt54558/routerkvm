@@ -33,6 +33,23 @@ func (a *app) initTargets(dir string) error {
 	if e != nil {
 		return e
 	}
+	meta := kvm.OpenWrtMetadata()
+	onboarding, _ := meta["onboarding"].(bool)
+	oldName, _ := meta["name"].(string)
+	if !onboarding {
+		if e := s.MigrateDefaultName(oldName); e != nil {
+			return e
+		}
+	}
+	var slots []string
+	for _, p := range s.Snapshot().Profiles {
+		if !p.Temporary {
+			slots = append(slots, p.ID)
+		}
+	}
+	if e := kvm.OpenWrtInitTargetMacros(dir, slots); e != nil {
+		return e
+	}
 	a.targets = s
 	a.targetRuntime.stateDir = dir
 	a.targetRuntime.hubs = map[string]*hub{}
@@ -189,6 +206,9 @@ func (a *app) replaceTargets(rev uint64, ps []targets.Profile) error {
 		}
 	}
 	clear(a.leases)
+	if e := kvm.OpenWrtFreezeTargetMacros(); e != nil {
+		return e
+	}
 	if e := a.targets.Replace(rev, ps); e != nil {
 		return e
 	}

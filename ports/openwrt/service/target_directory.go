@@ -3,6 +3,8 @@
 package service
 
 import (
+	"encoding/pem"
+	"errors"
 	"github.com/jetkvm/kvm/ports/openwrt/targets"
 	"net/http"
 	"strings"
@@ -106,12 +108,6 @@ func (a *app) serveTargetDirectory(w http.ResponseWriter, r *http.Request) bool 
 }
 
 func directoryTargetName(slot, name string, metadata map[string]interface{}) string {
-	if slot == "default" && name == "Default target" {
-		if displayName, ok := metadata["name"].(string); ok && strings.TrimSpace(displayName) != "" {
-			return displayName
-		}
-		return "RouterKVM"
-	}
 	return name
 }
 
@@ -143,4 +139,19 @@ func (a *app) directoryEntries() []targetDirectoryEntry {
 		out = append(out, e)
 	}
 	return out
+}
+
+func (a *app) targetTLSInfo(t kvm.TargetContext) (*kvm.OpenWrtTLSInfo, error) {
+	if a.dedicated != nil && a.dedicated.entries != nil {
+		rows, _ := a.dedicated.entries()
+		for _, e := range rows {
+			if e.Slot == t.Slot && (t.Host == e.IP || t.Host == e.IP+":443") {
+				b, _ := pem.Decode(e.Certificate)
+				if b != nil && b.Type == "CERTIFICATE" {
+					return kvm.InspectOpenWrtLeaf(b.Bytes)
+				}
+			}
+		}
+	}
+	return nil, errors.New("target certificate unavailable")
 }

@@ -160,7 +160,7 @@ func sendErrorJsonThenAbort(c *gin.Context, status int, message string) {
 func handleDevice(c *gin.Context) {
 	response := LocalDevice{
 		AuthMode:     &config.LocalAuthMode,
-		DeviceID:     GetDeviceID(),
+		DeviceID:     requestDeviceID(c.Request.Context()),
 		LoopbackOnly: config.LocalLoopbackOnly,
 	}
 
@@ -185,7 +185,7 @@ func handleDeviceStatus(c *gin.Context) {
 		SKU:     GetDeviceSKU(),
 	}
 
-	c.JSON(http.StatusOK, response)
+	c.JSON(http.StatusOK, platformDeviceStatus(c.Request.Context(), response))
 }
 
 // Registered verbatim on both the appliance and OpenWrt console. This is the

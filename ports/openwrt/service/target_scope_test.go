@@ -127,7 +127,7 @@ func TestDedicatedTargetScopeAndDirectoryRecovery(t *testing.T) {
 
 func TestDirectoryTargetName(t *testing.T) {
 	metadata := map[string]interface{}{"name": "PVE"}
-	for _, tc := range []struct{ slot, name, want string }{{"default", "Default target", "PVE"}, {"default", "Custom", "Custom"}, {"other", "Other", "Other"}} {
+	for _, tc := range []struct{ slot, name, want string }{{"default", "Default target", "Default target"}, {"default", "Custom", "Custom"}, {"other", "Other", "Other"}} {
 		if got := directoryTargetName(tc.slot, tc.name, metadata); got != tc.want {
 			t.Errorf("name %q: got %q want %q", tc.name, got, tc.want)
 		}

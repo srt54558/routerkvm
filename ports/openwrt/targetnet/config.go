@@ -438,6 +438,9 @@ func LoadPlanFromFiles(configPath, identityPath, platformPath, registryPath stri
 	if err != nil {
 		return Plan{}, err
 	}
+	if err := store.MigrateDefaultName(DisplayName(identityPath)); err != nil {
+		return Plan{}, err
+	}
 	state := store.Snapshot()
 	policy, err := ReadPolicy(filepath.Join(filepath.Dir(registryPath), PolicyFile))
 	if err != nil {
@@ -454,7 +457,7 @@ func LoadPlanFromFiles(configPath, identityPath, platformPath, registryPath stri
 			plan.Recheck = c.Until
 		}
 	}
-	names := DHCPNames(state, DisplayName(identityPath))
+	names := DHCPNames(state, "")
 	for i := range plan.Slots {
 		plan.Slots[i].Hostname = names[plan.Slots[i].Slot]
 	}

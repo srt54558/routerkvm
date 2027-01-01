@@ -50,6 +50,8 @@ var (
 )
 
 type OpenWrtOptions struct {
+	TargetVideoState    func(TargetContext) (any, error)
+	TargetTLSInfo       func(TargetContext) (*OpenWrtTLSInfo, error)
 	PersonControlsInput func() bool // true while a browser owns target input
 
 	ReleaseAPIInput func(string) // release one token's owned input, empty means all
@@ -270,6 +272,40 @@ func openWrtRPC(c *gin.Context) {
 		}
 		return
 	}
+	if target, ok := OpenWrtTargetFrom(c.Request.Context()); ok {
+		var err error
+		switch r.Method {
+		case "getVideoState":
+			if profile.TargetVideoState == nil {
+				err = errors.New("target video unavailable")
+			} else {
+				v, err = profile.TargetVideoState(target)
+			}
+		case "getTLSState":
+			if profile.TargetTLSInfo == nil {
+				err = errors.New("target certificate unavailable")
+			} else {
+				v, err = profile.TargetTLSInfo(target)
+			}
+		case "getKeyboardMacros":
+			v, err = openWrtTargetMacros(target)
+		case "setKeyboardMacros":
+			err = setOpenWrtTargetMacros(target, r.Params)
+		default:
+			if val, handled := OpenWrtTargetMetadataMethod(c.Request.Context(), r.Method); handled {
+				v = val
+			} else {
+				goto generalRPC
+			}
+		}
+		if err != nil {
+			c.JSON(200, JSONRPCResponse{JSONRPC: "2.0", ID: r.ID, Error: gin.H{"code": -32000, "message": err.Error()}})
+			return
+		}
+		c.JSON(200, JSONRPCResponse{JSONRPC: "2.0", ID: r.ID, Result: v})
+		return
+	}
+generalRPC:
 	switch r.Method {
 	case "getKeyboardMacros":
 		v, _ = getKeyboardMacros()

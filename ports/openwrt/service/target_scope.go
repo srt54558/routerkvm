@@ -120,6 +120,12 @@ func (a *app) serveBoundTarget(w http.ResponseWriter, r *http.Request, slot stri
 		http.Error(w, "Monitor unavailable", 403)
 		return
 	}
+	t := kvm.TargetContext{Slot: slot, Monitor: monitor, Host: r.Host, DeviceID: kvm.OpenWrtTargetID(kvm.GetDeviceID(), slot), Name: profile.Name, WakeConfigured: profile.WakeMAC != "", HIDConfigured: profile.HID != nil}
+	_, t.CaptureConfigured = profile.ResolveMonitor(monitor)
+	if !t.CaptureConfigured && slot == "default" && monitor == "primary" && len(state.Profiles) == 1 {
+		t.CaptureConfigured = true
+	} // legacy single-source auto-selection; not a signal indication
+	r = r.WithContext(context.WithValue(kvm.WithOpenWrtTarget(r.Context(), t), targetRequestKey{}, targetRequest{slot: slot, host: r.Host, ip: ip}))
 	if r.URL.Path == "/" && r.Method == "GET" && !q.Has("slot") {
 		q.Set("slot", slot)
 		q.Set("monitor", monitor)
@@ -162,9 +168,7 @@ func (a *app) serveBoundTarget(w http.ResponseWriter, r *http.Request, slot stri
 			http.Error(w, "Unauthorized", 401)
 			return
 		}
-		metadata := kvm.OpenWrtMetadata()
-		metadata["dedicatedTarget"] = slot
-		metadata["dedicatedMonitor"] = monitor
+		metadata := kvm.OpenWrtTargetMetadata(t)
 		metadata["managerURL"] = "https://" + a.host
 		if principal, ok := a.core.Principal(r); ok {
 			metadata["principal"] = principal
@@ -177,7 +181,7 @@ func (a *app) serveBoundTarget(w http.ResponseWriter, r *http.Request, slot stri
 		http.Error(w, "Forbidden", 403)
 		return
 	}
-	r2 := r.Clone(context.WithValue(r.Context(), targetRequestKey{}, targetRequest{slot: slot, host: r.Host, ip: ip}))
+	r2 := r.Clone(r.Context())
 	if isAPI {
 		r2.Header.Set("X-RouterKVM-Target", slot)
 		r2.Header.Set("X-RouterKVM-Monitor", monitor)

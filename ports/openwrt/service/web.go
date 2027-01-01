@@ -65,6 +65,14 @@ func newApp(h *hub, dir, host, cidr string, opts kvm.OpenWrtOptions) (*app, erro
 	opts.AppTestLog = diag.testMarker
 	opts.VideoState = func() any { return h.videoState() }
 	a := new(app)
+	opts.TargetTLSInfo = a.targetTLSInfo
+	opts.TargetVideoState = func(t kvm.TargetContext) (any, error) {
+		h, e := a.hubFor(t.Slot, t.Monitor)
+		if e != nil {
+			return nil, e
+		}
+		return h.videoState(), nil
+	}
 	opts.PersonControlsInput = func() bool { return a.manualOwners.Load() > 0 }
 	opts.ReleaseAPIInput = a.releaseReviewedInput
 	core, e := kvm.Main(opts)
@@ -186,6 +194,16 @@ func (a *app) serveEndpoint(w http.ResponseWriter, r *http.Request, management b
 		return
 	}
 	if r.Method == "PUT" && (r.URL.Path == "/auth/password-local" || r.URL.Path == "/flint/display-name") {
+		if r.URL.Path == "/flint/display-name" && a.authorized(r) {
+			if _, scoped := targetRequestFrom(r); scoped {
+				http.Error(w, "use target profile name", 403)
+				return
+			}
+			if e := a.targets.FreezeLegacyName(); e != nil {
+				http.Error(w, "target name migration unavailable", 409)
+				return
+			}
+		}
 		a.core.ServeHTTP(w, r)
 		return
 	}

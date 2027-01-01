@@ -44,9 +44,11 @@ type State struct {
 	Profiles []Profile `json:"profiles"`
 }
 type Store struct {
-	mu    sync.RWMutex
-	file  string
-	state State
+	mu        sync.RWMutex
+	file      string
+	state     State
+	retired   []string
+	canonical bool
 }
 
 var slug = regexp.MustCompile("^[a-z][a-z0-9-]{0,31}$")
@@ -203,13 +205,35 @@ func Open(file string) (*Store, error) {
 	}
 	d := json.NewDecoder(io.LimitReader(f, 131073))
 	d.DisallowUnknownFields()
-	var state State
-	if e = d.Decode(&state); e != nil {
+	var disk struct {
+		State
+		Retired        []string `json:"retired,omitempty"`
+		CanonicalNames bool     `json:"canonicalNames,omitempty"`
+	}
+	if e = d.Decode(&disk); e != nil {
 		return nil, e
 	}
 	if d.Decode(&struct{}{}) != io.EOF {
 		return nil, errors.New("unexpected trailing state")
 	}
+	state := disk.State
+	if len(disk.Retired) > 2048 {
+		return nil, errors.New("too many retired slot IDs")
+	}
+	seen := map[string]bool{}
+	for _, id := range disk.Retired {
+		if !ValidID(id) || seen[id] {
+			return nil, errors.New("invalid retired target")
+		}
+		seen[id] = true
+	}
+	for _, pr := range state.Profiles {
+		if seen[pr.ID] {
+			return nil, errors.New("retired target in active registry")
+		}
+	}
+	s.retired = disk.Retired
+	s.canonical = disk.CanonicalNames
 	if e = validate(state); e != nil {
 		return nil, e
 	}
@@ -239,6 +263,26 @@ func (s *Store) Replace(expected uint64, profiles []Profile) error {
 	if e := validate(next); e != nil {
 		return e
 	}
+	retired := append([]string(nil), s.retired...)
+	for _, id := range retired {
+		for _, pr := range next.Profiles {
+			if pr.ID == id {
+				return errors.New("retired target ID cannot be reused")
+			}
+		}
+	}
+	active := map[string]bool{}
+	for _, p := range next.Profiles {
+		active[p.ID] = true
+	}
+	for _, p := range s.state.Profiles {
+		if !p.Temporary && !active[p.ID] {
+			retired = append(retired, p.ID)
+		}
+	}
+	if len(retired) > 2048 {
+		return errors.New("target retirement limit reached")
+	}
 	if s.file != "" {
 		disk := copyState(next)
 		disk.Profiles = nil
@@ -247,7 +291,11 @@ func (s *Store) Replace(expected uint64, profiles []Profile) error {
 				disk.Profiles = append(disk.Profiles, p)
 			}
 		}
-		b, e := json.MarshalIndent(disk, "", "  ")
+		b, e := json.MarshalIndent(struct {
+			State
+			Retired        []string `json:"retired,omitempty"`
+			CanonicalNames bool     `json:"canonicalNames,omitempty"`
+		}{disk, retired, true}, "", "  ")
 		if e != nil {
 			return e
 		}
@@ -275,6 +323,8 @@ func (s *Store) Replace(expected uint64, profiles []Profile) error {
 			_ = dir.Close()
 		}
 	}
+	s.retired = retired
+	s.canonical = true
 	s.state = next
 	return nil
 }
@@ -317,4 +367,30 @@ func Plan(instance string, s State) ([]EndpointPreview, error) {
 		out = append(out, EndpointPreview{p.ID, mac, p.ID + "-kvm", veth, "not requested"})
 	}
 	return out, nil
+}
+
+// Materialize the old default-slot display fallback only in memory. Persist on
+// next genuine change, keeping clean r10 startup and rollback byte-identical.
+func (s *Store) MigrateDefaultName(display string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.canonical || !clean(display, 80) {
+		return nil
+	}
+	for i, p := range s.state.Profiles {
+		if p.ID == "default" && p.Name == "Default target" {
+			s.state.Profiles[i].Name = display
+		}
+	}
+	return nil
+}
+func (s *Store) FreezeLegacyName() error {
+	s.mu.RLock()
+	needs := !s.canonical
+	s.mu.RUnlock()
+	if !needs {
+		return nil
+	}
+	state := s.Snapshot()
+	return s.Replace(state.Revision, state.Profiles)
 }
