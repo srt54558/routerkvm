@@ -198,6 +198,22 @@ func captureRoute(state targets.State, slot, monitor string) (targets.Binding, s
 	return targets.Binding{}, ""
 }
 func (a *app) replaceTargets(rev uint64, ps []targets.Profile) error {
+	// The durable CAS installs non-reusable tombstones before grants change.
+	// Retire credentials outside hub locks. Failed cleanup is retried on the
+	// next successful edit; it cannot re-enable the retired identity.
+	if err := a.replaceTargetRoutes(rev, ps); err != nil {
+		return err
+	}
+	for _, slot := range a.targets.RetiredIDs() {
+		be := kvm.RevokeBrowserTarget(slot)
+		ae := kvm.RevokeOpenWrtTargetGrants(slot)
+		if be != nil || ae != nil {
+			kvm.OpenWrtAudit("manager", slot, "target.retire.cleanup", "deferred")
+		}
+	}
+	return nil
+}
+func (a *app) replaceTargetRoutes(rev uint64, ps []targets.Profile) error {
 	rt := &a.targetRuntime
 	rt.mu.Lock()
 	defer rt.mu.Unlock()

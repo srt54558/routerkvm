@@ -100,11 +100,15 @@ func TestVerifiedSlotMetadataAndPeerUninterrupted(t *testing.T) {
 	b.clients[ch] = true
 	b.mu.Unlock()
 	a.leases["lab-view"] = &lease{slot: "lab", monitor: "primary", cancel: func() {}}
+	aRev, bRev := a.targets.SlotRevision("default"), a.targets.SlotRevision("lab")
 	ps[0].Name = "Renamed"
 	ps[0].WakeMAC = "02:00:00:00:00:02"
 	ps[0].Monitors = mon("1-4")
 	if e := a.replaceTargets(a.targets.Snapshot().Revision, ps); e != nil {
 		t.Fatal("unrelated B stream blocked A", e)
+	}
+	if aRev == a.targets.SlotRevision("default") || bRev != a.targets.SlotRevision("lab") {
+		t.Fatal("incorrect target epoch after editing A")
 	}
 	if b2, e := a.hubFor("lab", "primary"); e != nil || b2 != b || !b.clients[ch] || a.leases["lab-view"] == nil {
 		t.Fatal("lost unrelated peer")

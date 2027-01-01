@@ -219,7 +219,7 @@ func (a *app) powerHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid session", 401)
 		return
 	}
-	identity := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d", cookie.Value, a.haMAC(slot), a.haEpoch())))
+	identity := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d", cookie.Value, a.haMAC(slot), a.haEpoch(slot))))
 	if a.power.pending == nil {
 		a.power.pending = map[string]powerApproval{}
 	}

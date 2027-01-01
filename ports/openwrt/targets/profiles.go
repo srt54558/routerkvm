@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -49,6 +50,7 @@ type Store struct {
 	state     State
 	retired   []string
 	canonical bool
+	epochs    map[string]uint64
 }
 
 var slug = regexp.MustCompile("^[a-z][a-z0-9-]{0,31}$")
@@ -238,6 +240,27 @@ func Open(file string) (*Store, error) {
 	return s, nil
 }
 func (s *Store) Snapshot() State { s.mu.RLock(); defer s.mu.RUnlock(); return copyState(s.state) }
+func (s *Store) RetiredIDs() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]string(nil), s.retired...)
+}
+
+// Per-target epochs are process-local. No capture, power challenge or USB
+// input lease outlives this process. Registry CAS remains installation-wide.
+func (s *Store) SlotRevision(id string) uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.epochs != nil {
+		return s.epochs[id]
+	}
+	for _, p := range s.state.Profiles {
+		if p.ID == id && !s.state.Suspended(id) {
+			return s.state.Revision
+		}
+	}
+	return 0
+}
 func (s *Store) Get(id string) (Profile, bool) {
 	state := s.Snapshot()
 	if state.Suspended(id) {
@@ -296,6 +319,9 @@ func (s *Store) Replace(expected uint64, profiles []Profile) error {
 		if e != nil {
 			return e
 		}
+		if len(b) > 131072 {
+			return errors.New("target registry capacity exceeded")
+		}
 		f, e := os.CreateTemp(filepath.Dir(s.file), ".targets-*")
 		if e != nil {
 			return e
@@ -320,6 +346,29 @@ func (s *Store) Replace(expected uint64, profiles []Profile) error {
 			_ = dir.Close()
 		}
 	}
+	epochs := make(map[string]uint64, len(next.Profiles))
+	previous := copyState(s.state)
+	for _, p := range next.Profiles {
+		if next.Suspended(p.ID) {
+			continue
+		}
+		epochs[p.ID] = next.Revision
+		for _, old := range previous.Profiles {
+			if old.ID != p.ID || previous.Suspended(old.ID) || !reflect.DeepEqual(old, p) {
+				continue
+			}
+			// A sole unpaired default may use the legacy single capture.
+			if p.ID == "default" && len(p.Monitors) == 0 && (len(previous.Profiles) == 1) != (len(next.Profiles) == 1) {
+				break
+			}
+			epochs[p.ID] = previous.Revision
+			if s.epochs != nil {
+				epochs[p.ID] = s.epochs[p.ID]
+			}
+			break
+		}
+	}
+	s.epochs = epochs
 	s.retired = retired
 	s.canonical = true
 	s.state = next

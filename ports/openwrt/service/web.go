@@ -114,7 +114,7 @@ func newApp(h *hub, dir, host, cidr string, opts kvm.OpenWrtOptions) (*app, erro
 		return x, x.Valid()
 	}
 	a.hidScene = func(slot, monitor string) (hidScene, bool) {
-		epoch := a.targets.Snapshot().Revision
+		epoch := a.targets.SlotRevision(slot)
 		b, ok := a.hidBinding(slot)
 		if !ok {
 			return hidScene{}, false
@@ -124,7 +124,7 @@ func newApp(h *hub, dir, host, cidr string, opts kvm.OpenWrtOptions) (*app, erro
 			return hidScene{}, false
 		}
 		m := h.modeState(false).Active
-		if m == nil || m.Width < 1 || m.Height < 1 || epoch != a.targets.Snapshot().Revision {
+		if m == nil || m.Width < 1 || m.Height < 1 || epoch != a.targets.SlotRevision(slot) {
 			return hidScene{}, false
 		}
 		p, ok := a.targets.Get(slot)

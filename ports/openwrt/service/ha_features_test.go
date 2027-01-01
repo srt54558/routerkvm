@@ -339,8 +339,9 @@ func TestScopedIntegrationActionsNeverDispatchAgentPower(t *testing.T) {
 func TestHARejectsSameHubAfterProfileRevision(t *testing.T) {
 	a := fixture(t)
 	m := &mqttManager{app: a, mqttFeatures: mqttFeatures{Target: "default", Monitor: "primary"}}
-	before := a.haEpoch()
+	before := a.haEpoch(m.Target)
 	snapshot := a.targets.Snapshot()
+	snapshot.Profiles[0].Name = "changed"
 	if e := a.targets.Replace(snapshot.Revision, snapshot.Profiles); e != nil {
 		t.Fatal(e)
 	}

@@ -90,13 +90,13 @@ func (a *app) apiSnapshot(ctx context.Context, slot string) ([]byte, error) {
 	if e != nil {
 		return nil, e
 	}
-	epoch := a.targets.Snapshot().Revision
+	epoch := a.targets.SlotRevision(slot)
 	data, e := h.snapshotJPEG(ctx)
 	if e != nil {
 		return nil, e
 	}
 	current, err := a.hubFor(slot, monitor)
-	if err != nil || current != h || a.targets.Snapshot().Revision != epoch {
+	if err != nil || current != h || a.targets.SlotRevision(slot) != epoch {
 		return nil, errors.New("target changed during capture")
 	}
 	return data, nil

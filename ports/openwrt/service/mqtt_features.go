@@ -285,11 +285,11 @@ func (m *mqttManager) startFeatures(c mqtt.Client) (func(), error) {
 	}()
 	return func() { cancel(); wg.Wait() }, nil
 }
-func (a *app) haEpoch() uint64 {
+func (a *app) haEpoch(slot string) uint64 {
 	if a.targets == nil {
 		return 0
 	}
-	return a.targets.Snapshot().Revision
+	return a.targets.SlotRevision(slot)
 }
 func (m *mqttManager) image(ctx context.Context, c mqtt.Client, h *hub, epoch uint64) error {
 	b, e := h.snapshotJPEG(ctx)
@@ -316,7 +316,7 @@ func (m *mqttManager) cameraLoop(ctx context.Context, c mqtt.Client) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			candidate := m.app.haEpoch()
+			candidate := m.app.haEpoch(m.Target)
 			h, e := m.bound()
 			if e != nil {
 				h = nil
@@ -365,7 +365,7 @@ func (m *mqttManager) publishImage(ctx context.Context, c mqtt.Client, h *hub, b
 		return errors.New("invalid capture frame size")
 	}
 	m.app.targetRuntime.mu.Lock()
-	if m.app.haEpoch() != epoch {
+	if m.app.haEpoch(m.Target) != epoch {
 		m.app.targetRuntime.mu.Unlock()
 		return errors.New("profile changed during capture")
 	}
@@ -401,7 +401,7 @@ func (m *mqttManager) doCommand(ctx context.Context, c mqtt.Client, cmd, v strin
 		}
 		return m.app.wakeProfile(m.Target)
 	}
-	epoch := m.app.haEpoch()
+	epoch := m.app.haEpoch(m.Target)
 	h, e := m.bound()
 	if e != nil {
 		return e
@@ -441,7 +441,7 @@ func (m *mqttManager) doCommand(ctx context.Context, c mqtt.Client, cmd, v strin
 		if want == candidateMode {
 			m.app.targetRuntime.mu.Lock()
 			defer m.app.targetRuntime.mu.Unlock()
-			if m.app.haEpoch() != epoch {
+			if m.app.haEpoch(m.Target) != epoch {
 				return errors.New("profile changed during mode selection")
 			}
 			return h.changeMode(ctx, want)
