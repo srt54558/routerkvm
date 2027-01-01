@@ -21,11 +21,12 @@ func TestDedicatedTargetScopeAndDirectoryRecovery(t *testing.T) {
 	if err := a.targets.Replace(state.Revision, state.Profiles); err != nil {
 		t.Fatal(err)
 	}
-	login := req(a, "POST", "/auth/login-local", `{"password":"test-secret"}`, "https://"+testhost, "10.20.10.7", nil)
+	login := managementRequest(a, "POST", "/auth/login-local", `{"password":"test-secret"}`, "https://"+testhost, "10.20.10.7", nil)
 	if login.Code != 200 || len(login.Result().Cookies()) == 0 {
 		t.Fatal("login", login.Code, login.Body.String())
 	}
 	cookie := login.Result().Cookies()[0]
+	var consoleCookie *http.Cookie
 	ip := netip.MustParseAddr("10.20.10.22")
 	do := func(method, path, body string, auth bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "https://"+ip.String()+path, strings.NewReader(body))
@@ -34,12 +35,17 @@ func TestDedicatedTargetScopeAndDirectoryRecovery(t *testing.T) {
 		r.Header.Set("Origin", "https://"+ip.String())
 		r.Header.Set("Content-Type", "application/json")
 		if auth {
-			r.AddCookie(cookie)
+			r.AddCookie(consoleCookie)
 		}
 		w := httptest.NewRecorder()
 		a.serveTarget(w, r, "other", ip)
 		return w
 	}
+	consoleLogin := do("POST", "/auth/login-local", `{"password":"test-secret"}`, false)
+	if consoleLogin.Code != 200 || len(consoleLogin.Result().Cookies()) == 0 {
+		t.Fatal("console login", consoleLogin.Code)
+	}
+	consoleCookie = consoleLogin.Result().Cookies()[0]
 	if w := do("GET", "/", "", false); w.Code != http.StatusTemporaryRedirect || !strings.Contains(w.Header().Get("Location"), "slot=other") {
 		t.Fatal("landing", w.Code, w.Header())
 	}
@@ -57,16 +63,25 @@ func TestDedicatedTargetScopeAndDirectoryRecovery(t *testing.T) {
 	if w := do("GET", "/routerkvm/usb-inventory", "", true); w.Code != 200 {
 		t.Fatal("usb inventory", w.Code, w.Body.String())
 	}
-	if w := do("GET", "/routerkvm/integrations/mqtt", "", true); w.Code == 403 || w.Code == 401 {
-		t.Fatal("mqtt", w.Code, w.Body.String())
+	if w := do("GET", "/routerkvm/integrations/entities", "", true); w.Code != 200 {
+		t.Fatal("target entities", w.Code, w.Body.String())
 	}
-	for _, method := range []string{"getKeyboardMacros", "getApiAccess", "getSecondFactor", "getTLSState"} {
-		if w := do("POST", "/flint/rpc", `{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":{}}`, true); w.Code == 403 || strings.Contains(w.Body.String(), "Forbidden") || !strings.Contains(w.Header().Get("Content-Type"), "application/json") {
-			t.Errorf("%s: %d %s", method, w.Code, w.Body.String())
+	for _, p := range []string{"/routerkvm/integrations/mqtt", "/routerkvm/updates", "/flint/diagnostics"} {
+		if w := do("GET", p, "", true); w.Code != 403 {
+			t.Errorf("%s unexpectedly returned %d", p, w.Code)
 		}
 	}
-	if w := do("PUT", "/auth/password-local", `{"oldPassword":"wrong-password","newPassword":"abcdefgh"}`, true); w.Code == 403 || !strings.Contains(w.Header().Get("Content-Type"), "application/json") {
-		t.Fatal("password", w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	for _, tc := range []struct {
+		method  string
+		allowed bool
+	}{{"getKeyboardMacros", true}, {"getApiAccess", false}, {"getSecondFactor", false}, {"getTLSState", true}} {
+		w := do("POST", "/flint/rpc", `{"jsonrpc":"2.0","id":1,"method":"`+tc.method+`","params":{}}`, true)
+		if w.Code != 200 || strings.Contains(w.Body.String(), "-32601") == tc.allowed || !strings.Contains(w.Header().Get("Content-Type"), "application/json") {
+			t.Errorf("%s: %d %s", tc.method, w.Code, w.Body.String())
+		}
+	}
+	if w := do("PUT", "/auth/password-local", `{"oldPassword":"wrong-password","newPassword":"abcdefgh"}`, true); w.Code != 403 {
+		t.Fatal("target password should be manager-only", w.Code)
 	}
 	if w := do("POST", "/routerkvm/targets", `{"version":1,"revision":1,"profiles":[{"id":"default","name":"Nope","monitors":[]}]}`, true); w.Code != 403 {
 		t.Fatal("cross-slot registry write", w.Code, w.Body.String())
