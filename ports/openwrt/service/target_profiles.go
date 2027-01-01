@@ -57,7 +57,7 @@ func (a *app) initTargets(dir string) error {
 	return nil
 }
 func (a *app) applyDefault(s targets.State) {
-	if s.Suspended("default") {
+	if _, exists := a.targets.Get("default"); !exists || s.Suspended("default") {
 		a.h.disabled = true
 		return
 	}
@@ -177,46 +177,92 @@ func targetQuery(r *http.Request) (string, string) {
 	}
 	return q.Get("slot"), q.Get("monitor")
 }
+
+// captureRoute describes what a given target/monitor is allowed to see. A
+// renamed target or changed WoL MAC must not evict an unrelated active view.
+func captureRoute(state targets.State, slot, monitor string) (targets.Binding, string) {
+	if state.Suspended(slot) {
+		return targets.Binding{}, ""
+	}
+	for _, p := range state.Profiles {
+		if p.ID != slot {
+			continue
+		}
+		if b, ok := p.ResolveMonitor(monitor); ok {
+			return b, "bound"
+		}
+		if slot == "default" && monitor == "primary" && len(p.Monitors) == 0 && len(state.Profiles) == 1 {
+			return targets.Binding{}, "legacy-single"
+		}
+	}
+	return targets.Binding{}, ""
+}
 func (a *app) replaceTargets(rev uint64, ps []targets.Profile) error {
 	rt := &a.targetRuntime
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	// Lock every existing capture hub while checking idleness. Never change which
-	// device an already-open viewer sees. Clients must pause all views to re-pair.
-	hubs := []*hub{a.h}
-	for _, h := range rt.hubs {
-		hubs = append(hubs, h)
+	prior := a.targets.Snapshot()
+	if prior.Revision != rev {
+		return errors.New("target settings changed; reload")
 	}
-	for _, h := range hubs {
+	next := targets.State{Version: 1, Revision: rev + 1, Profiles: ps}
+	changed := func(slot, monitor string) bool {
+		a, ar := captureRoute(prior, slot, monitor)
+		b, br := captureRoute(next, slot, monitor)
+		return a != b || ar != br
+	}
+	reset := map[string]*hub{}
+	if changed("default", "primary") {
+		reset["default/primary"] = a.h
+	}
+	for key, h := range rt.hubs {
+		slot, monitor, ok := strings.Cut(key, "/")
+		if !ok {
+			return errors.New("invalid live hub key")
+		}
+		if changed(slot, monitor) {
+			reset[key] = h
+		}
+	}
+	for _, h := range reset {
 		if !h.changeMu.TryLock() {
-			return errors.New("mode change in progress")
+			return errors.New("mode change in progress on the affected monitor")
 		}
 		defer h.changeMu.Unlock()
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if len(h.clients) != 0 || h.trial != nil {
-			return errors.New("pause all active views before changing USB pairing")
+			return errors.New("pause the affected monitor before changing its USB pairing")
 		}
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, l := range a.leases {
-		if l.cancel != nil {
-			return errors.New("close live streams before changing targets")
+		if changed(l.slot, l.monitor) && l.cancel != nil {
+			return errors.New("close the affected stream before changing its pairing")
 		}
 	}
-	clear(a.leases)
+	// Keep the r10 seed's original membership across enrollment, even if this
+	// is the first mutation since upgrading and no macro has been edited yet.
 	if e := kvm.OpenWrtFreezeTargetMacros(); e != nil {
 		return e
 	}
 	if e := a.targets.Replace(rev, ps); e != nil {
 		return e
 	}
-	for _, h := range rt.hubs {
-		h.disabled = true
+	for key, l := range a.leases {
+		if changed(l.slot, l.monitor) {
+			delete(a.leases, key)
+		}
 	}
-	clear(rt.hubs)
-	a.applyDefault(a.targets.Snapshot())
+	for key, h := range reset {
+		if h == a.h {
+			a.applyDefault(a.targets.Snapshot())
+			continue
+		}
+		h.disabled = true
+		delete(rt.hubs, key)
+	}
 	return nil
 }
 func (a *app) targetHTTP(w http.ResponseWriter, r *http.Request) bool {

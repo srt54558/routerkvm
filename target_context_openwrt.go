@@ -9,8 +9,8 @@ import (
 
 // TargetContext is populated by the verified per-slot listener, not request selectors.
 type TargetContext struct {
-	Slot, Monitor, DeviceID, Name, Host              string
-	CaptureConfigured, HIDConfigured, WakeConfigured bool
+	Slot, Monitor, DeviceID, Name, Host                                 string
+	CaptureConfigured, HIDConfigured, WakeConfigured, LegacyAutoCapture bool
 }
 type virtualTargetKey struct{}
 
@@ -33,7 +33,7 @@ func OpenWrtTargetID(installationID, slot string) string {
 func OpenWrtTargetMetadata(t TargetContext) map[string]any {
 	m := OpenWrtMetadata()
 	caps := []string{"app_identity", "readonly_api", "manual_hid_macros"}
-	if t.CaptureConfigured {
+	if t.CaptureConfigured || t.LegacyAutoCapture {
 		caps = append(caps, "hdmi_view", "native_mjpeg", "browser_ocr", "screenshots", "capture_modes")
 	}
 	if t.WakeConfigured {
@@ -41,6 +41,7 @@ func OpenWrtTargetMetadata(t TargetContext) map[string]any {
 	}
 	m["capabilities"] = caps
 	m["captureConfigured"] = t.CaptureConfigured
+	m["legacyAutoCapture"] = t.LegacyAutoCapture
 	m["inputConfigured"] = t.HIDConfigured
 	m["deviceId"] = t.DeviceID
 	m["name"] = t.Name

@@ -135,3 +135,59 @@ func TestNetworkPlanMakesNoLeaseOrTemporaryIdentity(t *testing.T) {
 		t.Fatal(p, e)
 	}
 }
+
+func TestRetireLastSlotAndKeepTombstonePrivate(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "targets.json")
+	s, e := Open(f)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Replace(1, nil); e != nil {
+		t.Fatal(e)
+	}
+	s, e = Open(f)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(s.Snapshot().Profiles) != 0 {
+		t.Fatal("empty directory unexpectedly resurrected a default console")
+	}
+	if e = s.Replace(s.Snapshot().Revision, []Profile{{ID: "default", Name: "replacement"}}); e == nil {
+		t.Fatal("retired KVM identity reused")
+	}
+	if e = s.Replace(s.Snapshot().Revision, []Profile{{ID: "new-install", Name: "replacement"}}); e != nil {
+		t.Fatal(e)
+	}
+}
+func TestLegacyNameMigrationIsLazyAndIndependent(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "registry")
+	orig := []byte(`{"version":1,"revision":3,"profiles":[{"id":"default","name":"Default target","monitors":[]}]}`)
+	if e := os.WriteFile(f, orig, 0600); e != nil {
+		t.Fatal(e)
+	}
+	s, e := Open(f)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.MigrateDefaultName("previous name"); e != nil {
+		t.Fatal(e)
+	}
+	if got, _ := s.Get("default"); got.Name != "previous name" {
+		t.Fatal(got)
+	}
+	if raw, _ := os.ReadFile(f); string(raw) != string(orig) {
+		t.Fatal("read-only startup changed r10 file")
+	}
+	if e = s.FreezeLegacyName(); e != nil {
+		t.Fatal(e)
+	}
+	s, e = Open(f)
+	if e != nil {
+		t.Fatal(e)
+	}
+	_ = s.MigrateDefaultName("new manager")
+	got, _ := s.Get("default")
+	if got.Name != "previous name" {
+		t.Fatal("target tracked manager rename", got)
+	}
+}

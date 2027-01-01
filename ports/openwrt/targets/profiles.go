@@ -130,7 +130,7 @@ func validate(s State) error {
 	return validateProjection(s, true)
 }
 func validateProjection(s State, persistent bool) error {
-	if s.Version != 1 || s.Revision == 0 || len(s.Profiles) == 0 || len(s.Profiles) > 16 {
+	if s.Version != 1 || s.Revision == 0 || len(s.Profiles) > 16 {
 		return errors.New("invalid registry version, revision or number of targets")
 	}
 	used := map[string]bool{}
@@ -170,9 +170,6 @@ func validateProjection(s State, persistent bool) error {
 			}
 			mids[m.ID] = true
 		}
-	}
-	if !ids["default"] {
-		return errors.New("default target must remain")
 	}
 	return nil
 }

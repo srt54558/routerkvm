@@ -123,7 +123,7 @@ func (a *app) serveBoundTarget(w http.ResponseWriter, r *http.Request, slot stri
 	t := kvm.TargetContext{Slot: slot, Monitor: monitor, Host: r.Host, DeviceID: kvm.OpenWrtTargetID(kvm.GetDeviceID(), slot), Name: profile.Name, WakeConfigured: profile.WakeMAC != "", HIDConfigured: profile.HID != nil}
 	_, t.CaptureConfigured = profile.ResolveMonitor(monitor)
 	if !t.CaptureConfigured && slot == "default" && monitor == "primary" && len(state.Profiles) == 1 {
-		t.CaptureConfigured = true
+		t.LegacyAutoCapture = true
 	} // legacy single-source auto-selection; not a signal indication
 	r = r.WithContext(context.WithValue(kvm.WithOpenWrtTarget(r.Context(), t), targetRequestKey{}, targetRequest{slot: slot, host: r.Host, ip: ip}))
 	// Handoff has its own one-use POST body and rejects any URL arguments.
