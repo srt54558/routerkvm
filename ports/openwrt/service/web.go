@@ -156,6 +156,9 @@ func (a *app) serveEndpoint(w http.ResponseWriter, r *http.Request, management b
 		http.Error(w, "Forbidden", 403)
 		return
 	}
+	if a.acceptBrowserHandoff(w, r, management) {
+		return
+	}
 	// A user tapping an HTTPS link in a chat is a cross-site document
 	// navigation. Only the public shell may open that way. Never allow a
 	// cross-site fetch, iframe, authenticated API, stream or mutation.
@@ -170,6 +173,9 @@ func (a *app) serveEndpoint(w http.ResponseWriter, r *http.Request, management b
 	nativeAPI := automationPath(r.URL.Path) && r.Header.Get("Origin") == "" && r.Header.Get("Sec-Fetch-Site") == ""
 	if (r.Method == "POST" || r.Method == "PUT") && !nativeAPI && r.Header.Get("Origin") != "https://"+a.requestHost(r) {
 		http.Error(w, "Forbidden", 403)
+		return
+	}
+	if a.manageBrowserSessions(w, r, management) {
 		return
 	}
 	if r.URL.Path == "/routerkvm/network" {

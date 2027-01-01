@@ -29,6 +29,9 @@ func (a *app) serveTargetDirectory(w http.ResponseWriter, r *http.Request) bool 
 		}
 		metadata := kvm.OpenWrtMetadata()
 		metadata["directoryMode"] = true
+		if principal, ok := a.core.Principal(r); ok {
+			metadata["principal"] = principal
+		}
 		j(w, 200, metadata)
 		return true
 	}
@@ -67,16 +70,18 @@ func (a *app) serveTargetDirectory(w http.ResponseWriter, r *http.Request) bool 
 			return true
 		}
 		type item struct {
-			Slot        string `json:"slot"`
-			Name        string `json:"name"`
-			MAC         string `json:"mac"`
-			IP          string `json:"ip"`
-			Fingerprint string `json:"fingerprint"`
+			Slot         string `json:"slot"`
+			Name         string `json:"name"`
+			MAC          string `json:"mac"`
+			IP           string `json:"ip"`
+			Fingerprint  string `json:"fingerprint"`
+			MonitorCount int    `json:"monitorCount"`
 		}
 		entries := a.directoryEntries()
 		items := make([]item, 0, len(entries))
 		for _, e := range entries {
-			items = append(items, item{e.Slot, e.Name, e.MAC, e.IP, e.Fingerprint})
+			pr, _ := a.targets.Get(e.Slot)
+			items = append(items, item{e.Slot, e.Name, e.MAC, e.IP, e.Fingerprint, len(pr.Monitors)})
 		}
 		j(w, http.StatusOK, items)
 		return true

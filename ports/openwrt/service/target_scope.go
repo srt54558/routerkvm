@@ -126,6 +126,10 @@ func (a *app) serveBoundTarget(w http.ResponseWriter, r *http.Request, slot stri
 		http.Redirect(w, r, "/?"+q.Encode(), http.StatusTemporaryRedirect)
 		return
 	}
+	if !a.core.BrowserRequestAllowed(r) {
+		http.Error(w, "Not permitted by console role", http.StatusForbidden)
+		return
+	}
 	if r.URL.Path == "/routerkvm/targets" {
 		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 			http.Error(w, "Forbidden", 403)
@@ -161,6 +165,10 @@ func (a *app) serveBoundTarget(w http.ResponseWriter, r *http.Request, slot stri
 		metadata := kvm.OpenWrtMetadata()
 		metadata["dedicatedTarget"] = slot
 		metadata["dedicatedMonitor"] = monitor
+		metadata["managerURL"] = "https://" + a.host
+		if principal, ok := a.core.Principal(r); ok {
+			metadata["principal"] = principal
+		}
 		j(w, 200, metadata)
 		return
 	}
