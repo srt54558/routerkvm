@@ -12,6 +12,7 @@ import (
 // Only app-owned settings; secrets are never returned, and no bearer token
 // (even a full token) can unilaterally switch off a physical machine.
 func (a *app) registerIntegrationActions(reg map[string]kvm.OpenWrtAction) {
+	a.registerTargetIntegrationActions(reg)
 	known := func(slot string) bool { return a.haMAC != nil && a.haMAC(slot) != "" }
 	reg["getHomeIntegrationSettings"] = kvm.OpenWrtAction{Scope: "integrations", Global: true, Tool: "get_home_integration_settings", Description: "Read redacted RouterKVM MQTT/Home Assistant settings and actual broker state.", Schema: kvm.EmptySchema(), Run: func(ctx context.Context, actor kvm.OpenWrtActor, p map[string]any) (any, error) {
 		if len(p) != 0 {

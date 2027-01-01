@@ -211,6 +211,7 @@ type OpenWrtReadAPI struct {
 	// In dedicated mode even discovery requires a grant for this exact slot.
 	EndpointSlot    func(*http.Request) (string, bool)
 	boundSlot       string
+	TargetMetadata  func(context.Context, string) (any, bool)
 	TargetAvailable func(string) bool // verifies a configured and eligible capture binding; mandatory for nondefault screenshots
 
 	Actions     map[string]OpenWrtAction
@@ -232,9 +233,17 @@ func strictAPIJSON(c *gin.Context, dst any) error {
 	}
 	return nil
 }
-func (a OpenWrtReadAPI) baseRPC(t *APIToken, r JSONRPCRequest) (any, *apiError) {
+func (a OpenWrtReadAPI) baseRPC(ctx context.Context, r JSONRPCRequest) (any, *apiError) {
 	if len(r.Params) != 0 {
 		return nil, &apiError{Status: 400, Code: -32602, Message: "Unexpected method parameters"}
+	}
+	if a.boundSlot != "" {
+		if a.TargetMetadata != nil {
+			if v, ok := a.TargetMetadata(ctx, r.Method); ok {
+				return v, nil
+			}
+		}
+		return nil, &apiError{Status: 200, Code: -32601, Message: "Method not available on this target"}
 	}
 	if v, ok := platformMetadataMethod(r.Method); ok {
 		return v, nil

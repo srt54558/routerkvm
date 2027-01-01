@@ -247,7 +247,7 @@ func (a *app) captureHTTP(w http.ResponseWriter, r *http.Request) bool {
 	case "POST":
 		slot, _ := targetQuery(r)
 		outcome := "rejected-or-failed"
-		defer func() { kvm.OpenWrtAudit("console", slot, "capture.mode", outcome) }()
+		defer func() { kvm.OpenWrtTargetAudit("console", slot, "capture.mode", outcome) }()
 		var m CaptureMode
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
 		d.DisallowUnknownFields()

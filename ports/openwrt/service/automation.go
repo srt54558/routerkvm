@@ -116,7 +116,7 @@ func (a *app) apiEligibleTarget(slot string) bool {
 	return len(p.Monitors) > 0
 }
 func (a *app) initReadAPI() {
-	s := kvm.OpenWrtReadAPI{EndpointSlot: func(r *http.Request) (string, bool) {
+	s := kvm.OpenWrtReadAPI{TargetMetadata: kvm.OpenWrtTargetMetadataMethod, EndpointSlot: func(r *http.Request) (string, bool) {
 		t, ok := targetRequestFrom(r)
 		return t.slot, ok
 	}, Actions: a.automationActions(), TargetAvailable: a.apiEligibleTarget, SnapshotFor: a.apiSnapshot}

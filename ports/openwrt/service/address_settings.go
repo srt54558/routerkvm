@@ -136,7 +136,7 @@ func (a *app) serveAddressSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == "POST" {
 		outcome := "rejected"
-		defer func() { kvm.OpenWrtAudit("console", slot, "target.address", outcome) }()
+		defer func() { kvm.OpenWrtTargetAudit("console", slot, "target.address", outcome) }()
 		var in addressForm
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 		dec.DisallowUnknownFields()

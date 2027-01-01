@@ -248,7 +248,7 @@ func (v *viewVNC) rpc(method string, p map[string]any) (any, error) {
 	if v.server != nil {
 		clients = v.server.Clients()
 	}
-	return map[string]any{"enabled": v.server != nil, "port": v.port, "vncPassword": v.validCred(v.cred.Load()), "maxViewers": vnc.MaxClients, "viewers": clients, "loopbackOnly": true, "viewOnly": true, "tlsRequired": true}, nil
+	return map[string]any{"enabled": v.server != nil, "port": v.port, "vncPassword": v.validCred(v.cred.Load()), "maxViewers": vnc.MaxClients, "viewers": clients, "loopbackOnly": true, "viewOnly": true, "tlsRequired": true, "target": "default", "monitor": "primary"}, nil
 }
 
 // Hold/Release are invoked under the upstream demand lock. Keep these callbacks

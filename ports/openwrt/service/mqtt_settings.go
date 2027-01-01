@@ -142,35 +142,51 @@ func (a *app) configMQTT(form *mqttForm) (any, int, error) {
 		if e != nil {
 			return nil, 400, e
 		}
-		if next.Enabled || next.Broker != "" {
-			check := next
-			check.Enabled = true
-			if _, e = resolveMQTTConfig(&check, a.lan, mqttIdentityForApp(a).nodeID); e != nil {
-				return nil, 400, e
-			}
+		// Manager edits the connection only. Never let a stale connection form
+		// change another console's existing switches or consent to publish.
+		next.mqttFeatures, next.Extra = m.raw.mqttFeatures, m.raw.Extra
+		if _, code, e := a.saveMQTTLocked(next); e != nil {
+			return nil, code, e
 		}
-		if next.Enabled {
-			cfg, err := resolveMQTTConfig(&next, a.lan, mqttIdentityForApp(a).nodeID)
-			if err != nil {
-				return nil, 400, err
-			}
-			prepared, err := newMQTTManager(a, cfg, mqttIdentityForApp(a), m.opts)
-			if err != nil {
-				return nil, 400, err
-			}
-			prepared.cancel()
-		}
-		if e = storePrivateJSON(m.path, next); e != nil {
-			return nil, 500, errors.New("could not save app settings")
-		}
-		m.raw = next
-		if e = a.applyMQTTLocked(); e != nil {
-			return nil, 503, errors.New("configuration saved, worker did not start")
-		}
+
 	}
 	safe := m.raw
 	safe.Password = ""
+	safe.mqttFeatures = mqttFeatures{}
+	safe.Extra = nil
 	return map[string]any{"config": safe, "hasPassword": m.raw.Password != "", "status": a.mqttStatus()}, 200, nil
+}
+
+// Caller holds integration.mu. Validate the candidate before replacing persistent
+// config or stopping the existing broker. Used by both scope-specific editors.
+func (a *app) saveMQTTLocked(next mqttFileConfig) (any, int, error) {
+	m := &a.integration
+	if next.Enabled || next.Broker != "" {
+		check := next
+		check.Enabled = true
+		if _, e := resolveMQTTConfig(&check, a.lan, mqttIdentityForApp(a).nodeID); e != nil {
+			return nil, 400, e
+		}
+	}
+	if next.Enabled {
+		cfg, err := resolveMQTTConfig(&next, a.lan, mqttIdentityForApp(a).nodeID)
+		if err != nil {
+			return nil, 400, err
+		}
+		prepared, err := newMQTTManager(a, cfg, mqttIdentityForApp(a), m.opts)
+		if err != nil {
+			return nil, 400, err
+		}
+		prepared.cancel()
+	}
+	if e := storePrivateJSON(m.path, next); e != nil {
+		return nil, 500, errors.New("could not save app settings")
+	}
+	m.raw = next
+	if e := a.applyMQTTLocked(); e != nil {
+		return nil, 503, errors.New("configuration saved, worker did not start")
+	}
+	return nil, 200, nil
 }
 func (a *app) mqttHTTP(w http.ResponseWriter, r *http.Request) {
 	if !a.authorized(r) {

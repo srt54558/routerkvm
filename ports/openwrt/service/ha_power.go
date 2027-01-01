@@ -173,7 +173,7 @@ func (a *app) powerHTTP(w http.ResponseWriter, r *http.Request) {
 	dec.DisallowUnknownFields()
 	if op == "config" {
 		result := "rejected-or-failed"
-		defer func() { kvm.OpenWrtAudit("console", slot, "power.settings", result) }()
+		defer func() { kvm.OpenWrtTargetAudit("console", slot, "power.settings", result) }()
 		var x struct {
 			Config        powerConfig `json:"config"`
 			KeepToken     bool        `json:"keepToken"`
@@ -248,7 +248,7 @@ func (a *app) powerHTTP(w http.ResponseWriter, r *http.Request) {
 		powerOp = "power.on"
 	}
 	result := "confirmation-denied"
-	defer func() { kvm.OpenWrtAudit("console", slot, powerOp, result) }()
+	defer func() { kvm.OpenWrtTargetAudit("console", slot, powerOp, result) }()
 	p, ok := a.power.pending[x.Challenge]
 	delete(a.power.pending, x.Challenge)
 	if !ok || p.hash != identity || p.target != slot || p.action != x.Action || time.Now().After(p.expires) || x.Confirm != "POWER "+strings.ToUpper(x.Action)+" "+slot {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	kvm "github.com/jetkvm/kvm"
 	"github.com/jetkvm/kvm/ports/openwrt/targets"
 )
 
@@ -79,7 +80,7 @@ func TestDedicatedBearerRPCAndMCP(t *testing.T) {
 	const host = "10.20.10.22"
 	list := `{"jsonrpc":"2.0","id":9,"method":"tools/list"}`
 	init := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"offline","version":"1"}}}`
-	if code, body := send(bench, host, rpc, viewRPC, nil); code != 200 || !strings.Contains(body, `"offline-device"`) {
+	if code, body := send(bench, host, rpc, viewRPC, nil); code != 200 || !strings.Contains(body, kvm.OpenWrtTargetID("offline-device", "bench")) || strings.Contains(body, `"offline-device"`) {
 		t.Fatalf("RPC %d %q", code, body)
 	}
 	if code, body := send(bench, host, mcp, init, nil); code != 200 || !strings.Contains(body, `"serverInfo"`) {
@@ -114,7 +115,17 @@ func TestDedicatedBearerRPCAndMCP(t *testing.T) {
 		}
 	}
 	// Wildcard token still cannot make the dedicated target a management API.
+	// Distinct listener identities and selected feature lists survive the same
+	// underlying credential while cross-target grants stay disallowed.
+
 	set("admin", []string{"*"}, []string{"*"})
+	if code, body := send(first, "10.20.10.21", rpc, viewRPC, nil); code != 200 || !strings.Contains(body, kvm.OpenWrtTargetID("offline-device", "default")) || strings.Contains(body, kvm.OpenWrtTargetID("offline-device", "bench")) {
+		t.Fatalf("default metadata %d %q", code, body)
+	}
+	if code, body := send(bench, host, mcp, `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"call_method","arguments":{"method":"getDeviceID"}}}`, nil); code != 200 || !strings.Contains(body, kvm.OpenWrtTargetID("offline-device", "bench")) {
+		t.Fatalf("MCP target id %d %q", code, body)
+	}
+
 	if code, body := send(bench, host, mcp, list, nil); code != 200 || strings.Contains(body, "home_integration_settings") {
 		t.Fatalf("global tools list %d %s", code, body)
 	}

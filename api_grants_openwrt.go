@@ -178,7 +178,7 @@ func (a OpenWrtReadAPI) dispatch(ctx context.Context, t *APIToken, slot, method 
 		if fail != nil {
 			loggedSlot = "unconfirmed"
 		}
-		addDetailedAudit(t.ID, loggedSlot, opname, status, source, scope)
+		recordScopedAudit(t.ID, loggedSlot, opname, status, source, scope, fail == nil && a.boundSlot == slot && !op.Global)
 	}()
 	if !slotPattern.MatchString(slot) || (a.boundSlot != "" && slot != a.boundSlot) {
 		return nil, grantDenied()
@@ -187,7 +187,7 @@ func (a OpenWrtReadAPI) dispatch(ctx context.Context, t *APIToken, slot, method 
 		if !t.permits("view", slot) || (slot != "default" && a.boundSlot != slot) {
 			return nil, grantDenied()
 		}
-		return a.baseRPC(t, JSONRPCRequest{Method: method, Params: p})
+		return a.baseRPC(ctx, JSONRPCRequest{Method: method, Params: p})
 	}
 	if _, known := scopeRank[op.Scope]; !known || op.Run == nil {
 		return nil, grantDenied()
@@ -274,14 +274,15 @@ func accessContext(ctx context.Context, s string) context.Context {
 }
 
 type auditEvent struct {
-	Source    string    `json:"source"`
-	Scope     string    `json:"requiredScope,omitempty"`
-	Seq       uint64    `json:"seq"`
-	At        time.Time `json:"at"`
-	Actor     string    `json:"actor"`
-	Slot      string    `json:"slot"`
-	Operation string    `json:"operation"`
-	Status    string    `json:"status"`
+	targetEvent bool      // Set only at a server-verified target operation, never from a caller-selected label.
+	Source      string    `json:"source"`
+	Scope       string    `json:"requiredScope,omitempty"`
+	Seq         uint64    `json:"seq"`
+	At          time.Time `json:"at"`
+	Actor       string    `json:"actor"`
+	Slot        string    `json:"slot"`
+	Operation   string    `json:"operation"`
+	Status      string    `json:"status"`
 }
 
 var cmdAudit struct {
@@ -294,13 +295,17 @@ func addAudit(actor, slot, op, status string) {
 	addDetailedAudit(actor, slot, op, status, "console", "")
 }
 func addDetailedAudit(actor, slot, op, status, source, scope string) {
+	recordScopedAudit(actor, slot, op, status, source, scope, false)
+}
+func recordScopedAudit(actor, slot, op, status, source, scope string, target bool) {
 	if !slotPattern.MatchString(slot) {
+		target = false
 		slot = "invalid"
 	}
 	cmdAudit.Lock()
 	defer cmdAudit.Unlock()
 	cmdAudit.seq++
-	cmdAudit.rows[(cmdAudit.seq-1)%256] = auditEvent{Seq: cmdAudit.seq, At: time.Now().UTC(), Actor: actor, Slot: slot, Operation: op, Status: status, Source: source, Scope: scope}
+	cmdAudit.rows[(cmdAudit.seq-1)%256] = auditEvent{targetEvent: target, Seq: cmdAudit.seq, At: time.Now().UTC(), Actor: actor, Slot: slot, Operation: op, Status: status, Source: source, Scope: scope}
 }
 func readAudit() []auditEvent {
 	cmdAudit.Lock()
@@ -315,11 +320,30 @@ func readAudit() []auditEvent {
 
 // Only internal application code should call this with a fixed registered operation name.
 func OpenWrtAudit(actor, slot, op, status string) {
+	recordServiceAudit(actor, slot, op, status, false)
+}
+
+// OpenWrtTargetAudit records a fixed event after server-side target resolution.
+func OpenWrtTargetAudit(actor, slot, op, status string) {
+	recordServiceAudit(actor, slot, op, status, true)
+}
+func OpenWrtTargetAuditEvents(slot string) []auditEvent {
+	rows := readAudit()
+	out := make([]auditEvent, 0)
+	for _, row := range rows {
+		if row.targetEvent && row.Slot == slot {
+			row.Seq = uint64(len(out) + 1) // surface-local order; do not reveal global gaps
+			out = append(out, row)
+		}
+	}
+	return out
+}
+func recordServiceAudit(actor, slot, op, status string, target bool) {
 	source := "console"
 	if actor == "mqtt" {
 		source = "mqtt"
 	}
-	addDetailedAudit(actor, slot, op, status, source, "")
+	recordScopedAudit(actor, slot, op, status, source, "", target)
 }
 
 // Schedule release asynchronously: caller may hold consoleLock. HID must independently

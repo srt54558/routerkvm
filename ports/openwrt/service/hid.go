@@ -100,7 +100,7 @@ func (a *app) hidHTTP(w http.ResponseWriter, r *http.Request) bool {
 	defer c.Close()
 	_ = c.SetDeadline(time.Now().Add(2 * time.Second))
 	if json.NewEncoder(c).Encode(binding) != nil || !inputAck(c) {
-		kvm.OpenWrtAudit("console", slot, "hid.take", "not-acknowledged")
+		kvm.OpenWrtTargetAudit("console", slot, "hid.take", "not-acknowledged")
 		http.Error(w, "Bridge busy, disconnected or not acknowledged", 409)
 		return true
 	}
@@ -109,8 +109,8 @@ func (a *app) hidHTTP(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	defer ws.CloseNow()
-	kvm.OpenWrtAudit("console", slot, "hid.take", "broker-acknowledged")
-	defer kvm.OpenWrtAudit("console", slot, "hid.release", "session-closed")
+	kvm.OpenWrtTargetAudit("console", slot, "hid.take", "broker-acknowledged")
+	defer kvm.OpenWrtTargetAudit("console", slot, "hid.release", "session-closed")
 	a.manualOwners.Add(1)
 	defer a.manualOwners.Add(-1)
 	ws.SetReadLimit(10)

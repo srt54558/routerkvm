@@ -84,7 +84,14 @@ func (a *app) presenceHTTP(w http.ResponseWriter, r *http.Request) {
 }
 func (m *mqttManager) entity(kind, obj, name string, extra map[string]any) mqttMessage {
 	node := m.identity.nodeID + "_" + m.Target + "_" + m.Monitor
-	for k, v := range map[string]any{"unique_id": "routerkvm_" + node + "_" + obj, "name": name, "availability_topic": m.availability, "device": map[string]any{"identifiers": []string{"routerkvm_" + node}, "name": m.identity.deviceName + " · " + m.Target + " / " + m.Monitor, "manufacturer": "RouterKVM", "model": m.identity.model}} {
+	label := m.Target
+	if m.app != nil && m.app.targets != nil {
+		if p, ok := m.app.targets.Get(m.Target); ok && p.Name != "" {
+			label = p.Name
+		}
+	}
+	// The name is presentation only. Never change HA unique IDs or topics on rename.
+	for k, v := range map[string]any{"unique_id": "routerkvm_" + node + "_" + obj, "name": name, "availability_topic": m.availability, "device": map[string]any{"identifiers": []string{"routerkvm_" + node}, "name": label + " / " + m.Monitor, "manufacturer": "RouterKVM", "model": m.identity.model}} {
 		extra[k] = v
 	}
 	b, _ := json.Marshal(extra)
@@ -384,7 +391,7 @@ func (m *mqttManager) doCommand(ctx context.Context, c mqtt.Client, cmd, v strin
 			if err != nil {
 				done = "rejected-or-failed"
 			}
-			kvm.OpenWrtAudit("mqtt", m.Target, op, done)
+			kvm.OpenWrtTargetAudit("mqtt", m.Target, op, done)
 		}()
 	}
 
@@ -513,7 +520,7 @@ func (a *app) wakeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, e.Error(), 409)
 		return
 	}
-	kvm.OpenWrtAudit("console", slot, "target.wake", "packet-submitted")
+	kvm.OpenWrtTargetAudit("console", slot, "target.wake", "packet-submitted")
 	j(w, 200, map[string]string{"status": "wake packet submitted"})
 }
 
