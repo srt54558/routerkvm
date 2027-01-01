@@ -385,6 +385,13 @@ func serve(ctx context.Context, slot string) error {
 }
 
 func run(args []string) int {
+	if len(args) == 3 && args[0] == "dad" {
+		if err := checkUnused(args[1], args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
 	if len(args) == 3 && args[0] == "inherited-static" {
 		c, ok, e := targetnet.ReadNetConfig(targetnet.ConfigPath, 0, targetnet.WebGID)
 		if e == nil && ok && args[2] != "" && c.StaticIPs[args[1]] == args[2] {

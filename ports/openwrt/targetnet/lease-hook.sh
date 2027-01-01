@@ -36,8 +36,7 @@ case "$1" in
         # r9 root-owned static assignments are preserved on migration; all
         # subsequently app-selected static IPs need a real duplicate check.
         if [ "${RK_TARGET_ADDRESS-dhcp}" != dhcp ] && ! "$INGRESS" inherited-static "$slot" "$address"; then
-            command -v arping >/dev/null 2>&1 || exit 1
-            arping -D -q -I "$dev" -c 3 -w 4 "$address" || exit 1
+            "$INGRESS" dad "$slot" "$address" || exit 1
         fi
         ip addr add "$address/$prefix" dev "$dev" || exit 1
         tmp=$WORK/.$slot.ip.$$
