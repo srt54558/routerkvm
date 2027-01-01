@@ -157,6 +157,11 @@ func (a *app) serveEndpoint(w http.ResponseWriter, r *http.Request, management b
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	// Top-level same-origin directory POSTs must keep their Origin; the
+	// one-use handoff intermediary separately permits only its target origin.
+	if management && (r.Method == "GET" || r.Method == "HEAD") && (r.URL.Path == "/" || managerDocument(r.URL.Path)) {
+		w.Header().Set("Referrer-Policy", "same-origin")
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", strings.Replace(a.csp, "wss://"+a.host, "wss://"+a.requestHost(r), 1))
 	addr, err := netip.ParseAddrPort(r.RemoteAddr)
@@ -242,6 +247,14 @@ func (a *app) serveEndpoint(w http.ResponseWriter, r *http.Request, management b
 	}
 	if p == "/routerkvm/integrations/presence" {
 		a.presenceHTTP(w, r)
+		return
+	}
+	if p == "/routerkvm/integrations/entities" {
+		a.targetEntitiesHTTP(w, r)
+		return
+	}
+	if p == "/routerkvm/target-audit" {
+		a.targetAuditHTTP(w, r)
 		return
 	}
 	if p == "/routerkvm/integrations/mqtt/test" {
