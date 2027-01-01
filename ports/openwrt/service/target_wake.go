@@ -131,8 +131,8 @@ func readSoleGlobalWakeMAC(path string, lan netip.Prefix) (string, error) {
 	return mac, nil
 }
 
-// Explicit profile bindings always win. A sole global wake device may only
-// stand in for the unmodified default target when it is the only saved profile.
+// The old single-target wake fallback is normalized once during initTargets.
+// Never switch destinations by dynamically consulting an installation setting.
 func (a *app) resolveWakeMAC(slot string) string {
 	if !slug.MatchString(slot) || a.targets == nil {
 		return ""
@@ -147,25 +147,7 @@ func (a *app) resolveWakeMAC(slot string) string {
 		}
 		return ""
 	}
-	if slot != "default" {
-		return ""
-	}
-	state := a.targets.Snapshot()
-	if len(state.Profiles) != 1 {
-		return ""
-	}
-	only := state.Profiles[0]
-	if only.ID != "default" || only.Temporary || only.WakeMAC != "" || only.HID != nil || len(only.Monitors) != 0 {
-		return ""
-	}
-	if a.configPath == "" {
-		return ""
-	}
-	mac, err := readSoleGlobalWakeMAC(a.configPath, a.lan)
-	if err != nil {
-		return ""
-	}
-	return mac
+	return ""
 }
 
 func validWakeBody(body []byte, slot string) bool {

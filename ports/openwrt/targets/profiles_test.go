@@ -136,6 +136,43 @@ func TestNetworkPlanMakesNoLeaseOrTemporaryIdentity(t *testing.T) {
 	}
 }
 
+func TestLegacyWakeMigratesOnceAndNeverMovesToAnotherTarget(t *testing.T) {
+	const oldMAC = "02:22:33:44:55:66"
+	registry := filepath.Join(t.TempDir(), "target-profiles.json")
+	s, err := Open(registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.MigrateLegacyWake(oldMAC)
+	if _, err := os.Stat(registry); !os.IsNotExist(err) {
+		t.Fatal("migration wrote on startup", err)
+	}
+	st := s.Snapshot()
+	if st.Profiles[0].WakeMAC != oldMAC {
+		t.Fatal(st)
+	}
+	st.Profiles = append(st.Profiles, Profile{ID: "lab", Name: "Lab"})
+	if err := s.Replace(st.Revision, st.Profiles); err != nil {
+		t.Fatal(err)
+	}
+	st = s.Snapshot()
+	if st.Profiles[1].WakeMAC != "" || st.Profiles[0].WakeMAC != oldMAC {
+		t.Fatal("mixed wake destinations")
+	}
+	st.Profiles = st.Profiles[:1]
+	st.Profiles[0].WakeMAC = ""
+	if err := s.Replace(st.Revision, st.Profiles); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.MigrateLegacyWake(oldMAC)
+	if st = s.Snapshot(); st.Profiles[0].WakeMAC != "" {
+		t.Fatal("cleared wake resurrected")
+	}
+}
 func TestRetireLastSlotAndKeepTombstonePrivate(t *testing.T) {
 	f := filepath.Join(t.TempDir(), "targets.json")
 	s, e := Open(f)

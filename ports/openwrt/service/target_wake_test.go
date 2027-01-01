@@ -13,6 +13,11 @@ func TestTargetWakeFallbackAndHTTP(t *testing.T) {
 	if e := os.WriteFile(a.configPath, []byte(`{"wake_on_lan_devices":[{"name":"PC","macAddress":"02:11:22:33:44:55","broadcastIP":"10.20.10.255"}]}`), 0600); e != nil {
 		t.Fatal(e)
 	}
+	mac, err := readSoleGlobalWakeMAC(a.configPath, a.lan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.targets.MigrateLegacyWake(mac)
 	if got := a.resolveWakeMAC("default"); got != "02:11:22:33:44:55" {
 		t.Fatalf("fallback %q", got)
 	}

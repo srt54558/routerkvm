@@ -430,6 +430,24 @@ func (s *Store) MigrateDefaultName(display string) error {
 	}
 	return nil
 }
+
+// Migrate only the unambiguous r10 fallback. A cleared canonical target must
+// never silently pick up the old installation-wide address again.
+func (s *Store) MigrateLegacyWake(mac string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.canonical || len(s.state.Profiles) != 1 {
+		return
+	}
+	p := &s.state.Profiles[0]
+	if p.ID != "default" || p.Temporary || p.HID != nil || p.WakeMAC != "" || len(p.Monitors) != 0 {
+		return
+	}
+	hw, err := net.ParseMAC(mac)
+	if err == nil && len(hw) == 6 && hw[0]&1 == 0 && hw.String() != "00:00:00:00:00:00" {
+		p.WakeMAC = hw.String()
+	}
+}
 func (s *Store) FreezeLegacyName() error {
 	s.mu.RLock()
 	needs := !s.canonical

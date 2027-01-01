@@ -41,6 +41,9 @@ func (a *app) initTargets(dir string) error {
 			return e
 		}
 	}
+	if mac, e := readSoleGlobalWakeMAC(a.configPath, a.lan); e == nil {
+		s.MigrateLegacyWake(mac)
+	}
 	var slots []string
 	for _, p := range s.Snapshot().Profiles {
 		if !p.Temporary {
