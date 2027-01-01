@@ -17,10 +17,12 @@ mkdir -p /var/run/routerkvm/targets/.work
 chown 0:64183 /var/run/routerkvm/targets
 chmod 1770 /var/run/routerkvm/targets
 chmod 700 /var/run/routerkvm/targets/.work
-printf '%s\n' '{"enabled":true,"slots":["default"],"ports":[443]}' > /opt/routerkvm/config/target-net.json
+printf '%s\n' '{"enabled":true,"slots":["default"],"ports":[443],"static_ips":{"default":"192.168.77.14"}}' > /opt/routerkvm/config/target-net.json
 chown 0:64183 /opt/routerkvm/config/target-net.json
 chmod 640 /opt/routerkvm/config/target-net.json
-dnsmasq --conf-file=/dev/null --interface=br-lan --bind-interfaces --port=0 --no-resolv --user=root --group=root --dhcp-authoritative --dhcp-range=192.168.77.10,192.168.77.20,255.255.255.0,5m --dhcp-leasefile=/tmp/leases --pid-file=/tmp/dnsmasq.pid
+vMAC=$(/opt/routerkvm/bin/rk-target-ingress plan | awk '$1=="slot" && $2=="default" {print $3}')
+[ -n "$vMAC" ] || exit 1
+dnsmasq --conf-file=/dev/null --interface=br-lan --bind-interfaces --port=0 --no-resolv --user=root --group=root --dhcp-authoritative --dhcp-host="$vMAC,192.168.77.33" --dhcp-range=192.168.77.30,192.168.77.45,255.255.255.0,5m --dhcp-leasefile=/tmp/leases --pid-file=/tmp/dnsmasq.pid
 /opt/routerkvm/bin/routerkvm launch >/tmp/viewer.log 2>&1 & viewer=$!
 /opt/routerkvm/bin/rk-target-supervisor >/tmp/supervisor.log 2>&1 & supervisor=$!
 trap 'kill "$supervisor" "$viewer" 2>/dev/null || true' EXIT
@@ -30,7 +32,7 @@ cat /tmp/viewer.log
 printf '%s\n' '--- supervisor ---'
 cat /tmp/supervisor.log
 printf '%s\n' '--- leases ---'
-cat /tmp/leases
+cat /tmp/leases 2>/dev/null || true
 ip -br link
 ip netns list
 ps -ef
@@ -46,7 +48,8 @@ ip -n client link set client0 up
 ip -n client link set lo up
 hostif=$(ip -o link show | awk -F': ' '$2 ~ /^rk/ {sub(/@.*/, "", $2); print $2; exit}')
 [ -n "$hostif" ]
-lease=$(awk 'NR==1 {print $3}' /tmp/leases)
+lease=$(cat /var/run/routerkvm/targets/default.lease)
+[ "$lease" = 192.168.77.14 ]
 [ -n "$lease" ]
 password=$(cat /opt/routerkvm/config/first-login.txt)
 request() { ip netns exec client curl --noproxy '*' -ksS --max-time 4 "$@"; }
@@ -54,7 +57,7 @@ mgmt=https://192.168.77.1:9443
 target=https://$lease
 code=$(request -o /tmp/login-body -w '%{http_code}' -c /tmp/mgmt.cookie -H "Origin: $mgmt" -H 'Content-Type: application/json' --data "{\"password\":\"$password\"}" "$mgmt/auth/login-local")
 [ "$code" = 200 ] || { echo "FAIL management login HTTP $code"; cat /tmp/login-body; exit 1; }
-request -b /tmp/mgmt.cookie "$mgmt/routerkvm/targets" >/tmp/directory
+request -b /tmp/mgmt.cookie "$mgmt/routerkvm/consoles" >/tmp/directory
  grep -q "\"ip\":\"$lease\"" /tmp/directory || { echo 'FAIL authenticated directory'; head -c 100 /tmp/directory; echo; exit 1; }
 echo 'PASS authenticated management directory'
 code=$(request -o /dev/null -w '%{http_code}' "$mgmt/flint/status")
@@ -73,10 +76,52 @@ code=$(request -o /tmp/status -w '%{http_code}' -b /tmp/target.cookie "$target/f
 code=$(request -o /dev/null -w '%{http_code}' -b /tmp/target.cookie "$target/flint/status?slot=another")
 [ "$code" = 403 ] || { echo "FAIL cross-slot HTTP $code"; exit 1; }
 echo 'PASS target login/status and isolation'
+# Attended settings via the owner manager; never accept an address solely
+# because it was proposed. Poll the matching confirmed root lease and ingress.
+login_mgr(){ request -sf -c /tmp/mgmt.cookie -H "Origin: $mgmt" -H 'Content-Type: application/json' --data "{\"password\":\"$password\"}" "$mgmt/auth/login-local" >/dev/null; }
+login_mgr
+network(){ request -sf -b /tmp/mgmt.cookie "$mgmt/routerkvm/network?slot=$1"; }
+post(){ slot=$1; body=$2; request -sf -b /tmp/mgmt.cookie -H "Origin: $mgmt" -H 'Content-Type: application/json' --data "$body" "$mgmt/routerkvm/network?slot=$slot"; }
+waitlease(){ how=0; while [ "$(cat "/var/run/routerkvm/targets/$1.lease" 2>/dev/null)" != "$2" ] || ! network "$1" | grep -q '"ready":true'; do how=$((how+1));[ "$how" -lt 100 ] || { cat /tmp/supervisor.log;network "$1";return 1; }; sleep 1;done; }
+mgr_target(){ request -sf -b /tmp/mgmt.cookie -H "Origin: $mgmt" -H 'Content-Type: application/json' --data "$1" "$mgmt/routerkvm/targets"; }
+# Keep another dedicated target running during a change to the default slot.
+mgr_target '{"version":1,"revision":1,"profiles":[{"id":"default","name":"PVE Lab","monitors":[]},{"id":"bench","name":"Spare Bench","monitors":[]}]}' >/tmp/registry
+count=0;while [ ! -s /var/run/routerkvm/targets/bench.lease ]; do count=$((count+1));[ "$count" -lt 45 ] || { cat /tmp/supervisor.log;exit 1; };sleep 1; done
+bench=$(cat /var/run/routerkvm/targets/bench.lease)
+grep -E " $bench spare-bench " /tmp/leases
+bench_before=$(cat /var/run/routerkvm/targets/.work/slots/bench.state)
+waitlease default 192.168.77.14
+post default '{"mode":"dhcp","staticIP":"","expectedMode":"static","expectedStaticIP":"192.168.77.14"}' | grep -q '"pending":true'
+waitlease default 192.168.77.33
+grep -iE " $vMAC 192.168.77.33 pve-lab " /tmp/leases
+post default '{"action":"confirm","expectedMode":"dhcp","expectedStaticIP":""}' | grep -q '"pending":false'
+request -sf -b /tmp/mgmt.cookie "$mgmt/routerkvm/target-cert/default.crt" >/tmp/reserved.crt
+openssl x509 -in /tmp/reserved.crt -noout -ext subjectAltName | grep -q 'IP Address:192.168.77.33'
+echo 'PASS legacy static retained; new permanent slot DHCP; stable MAC reservation, hostname, renewed certificate'
+# A static candidate must really answer on its new address before confirmation.
+post default '{"mode":"static","staticIP":"192.168.77.66","expectedMode":"dhcp","expectedStaticIP":""}' | grep -q '"pending":true'
+waitlease default 192.168.77.66
+request -sf "https://192.168.77.66/device/status" >/dev/null
+# Do not confirm: the supervisor must revert even if the viewer never calls again.
+sleep 126
+waitlease default 192.168.77.33
+network default | grep -q '"pending":false'
+request -sf -b /tmp/mgmt.cookie "$mgmt/routerkvm/target-cert/default.crt" >/tmp/rolled.crt
+cmp /tmp/rolled.crt /tmp/reserved.crt
+echo 'PASS unconfirmed reachable static candidate timed out; original DHCP address and certificate restored'
+# Our control client occupies .2. DAD must see its ARP reply and must not
+# publish a candidate lease. Keep the manager and the second console alive.
+post default '{"mode":"static","staticIP":"192.168.77.2","expectedMode":"dhcp","expectedStaticIP":""}' | grep -q '"pending":true'
+n=0;until grep -q 'requested static address is already in use' /tmp/supervisor.log;do n=$((n+1));[ "$n" -lt 35 ] || { cat /tmp/supervisor.log; exit 1; };sleep 1;done
+[ "$(cat /var/run/routerkvm/targets/default.lease 2>/dev/null || true)" != 192.168.77.2 ]
+post default '{"action":"revert","expectedMode":"static","expectedStaticIP":"192.168.77.2"}' | grep -q '"pending":false'
+waitlease default 192.168.77.33
+[ "$(cat /var/run/routerkvm/targets/.work/slots/bench.state)" = "$bench_before" ]
+echo 'PASS conflict denied on wire, owner reverted via manager, unrelated console kept original namespace and processes'
 kill "$supervisor"
 wait "$supervisor" || true
-code=$(request -o /dev/null -w '%{http_code}' "$mgmt/flint/status")
-[ "$code" = 401 ] || { echo "FAIL management recovery HTTP $code (expected 401)"; exit 1; }
+code=$(request -b /tmp/mgmt.cookie -o /dev/null -w '%{http_code}' "$mgmt/flint/status")
+[ "$code" = 403 ] || { echo "FAIL management recovery HTTP $code (expected 403)"; exit 1; }
 ip netns del client
 ip link del labclient 2>/dev/null || true
 [ -z "$(ip netns list)" ] || { echo 'FAIL leftover target namespace'; ip netns list; exit 1; }

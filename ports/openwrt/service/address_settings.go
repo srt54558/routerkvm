@@ -135,6 +135,8 @@ func (a *app) serveAddressSettings(w http.ResponseWriter, r *http.Request) {
 		return lease.IsValid() && applied == tag+" "+lease.String() && (ip == "" || ip == lease.String())
 	}
 	if r.Method == "POST" {
+		outcome := "rejected"
+		defer func() { kvm.OpenWrtAudit("console", slot, "target.address", outcome) }()
 		var in addressForm
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 		dec.DisallowUnknownFields()
@@ -193,6 +195,7 @@ func (a *app) serveAddressSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Unknown address action", 400)
 			return
 		}
+		p.Prune(state)
 		if a.configPath == "" || p.Save(path) != nil {
 			http.Error(w, "Cannot save address settings", 500)
 			return
@@ -204,6 +207,7 @@ func (a *app) serveAddressSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		value, ch, pending = p.Current(slot, inherited, now)
+		outcome = "saved"
 	}
 	name := directoryTargetName(slot, pr.Name, kvm.OpenWrtMetadata())
 	display, _ := kvm.OpenWrtMetadata()["name"].(string)

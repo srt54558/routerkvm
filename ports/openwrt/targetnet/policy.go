@@ -74,7 +74,7 @@ func ReadPolicy(path string) (AddressPolicy, error) {
 		}
 	}
 	for id, c := range p.Changes {
-		if !validValue(id, c.Previous) || !validValue(id, c.Desired) || c.Until <= 0 || c.Until > time.Now().Add(2*ConfirmWindow).Unix() {
+		if !validValue(id, c.Previous) || !validValue(id, c.Desired) || c.Until <= 0 {
 			return p, errors.New("invalid pending address")
 		}
 	}
@@ -113,7 +113,7 @@ func (p AddressPolicy) Save(path string) error {
 }
 func (p AddressPolicy) Current(slot, legacy string, now time.Time) (string, Change, bool) {
 	if c, ok := p.Changes[slot]; ok {
-		if now.Unix() < c.Until {
+		if now.Unix() < c.Until && c.Until <= now.Add(ConfirmWindow).Unix() {
 			return c.Desired, c, true
 		}
 		return c.Previous, Change{}, false
@@ -122,6 +122,27 @@ func (p AddressPolicy) Current(slot, legacy string, now time.Time) (string, Chan
 		return v, Change{}, false
 	}
 	return legacy, Change{}, false
+}
+
+// Discard retired slots only on an explicit settings write. Parked permanent
+// slots retain their configuration when a temporary profile is active.
+func (p AddressPolicy) Prune(s targets.State) {
+	keep := map[string]bool{}
+	for _, profile := range s.Profiles {
+		if !profile.Temporary {
+			keep[profile.ID] = true
+		}
+	}
+	for id := range p.Saved {
+		if !keep[id] {
+			delete(p.Saved, id)
+		}
+	}
+	for id := range p.Changes {
+		if !keep[id] {
+			delete(p.Changes, id)
+		}
+	}
 }
 
 // Use registry profiles, never an old root-managed enable flag or enrollment
