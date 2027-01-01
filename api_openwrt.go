@@ -76,9 +76,6 @@ func apiEpochValid() bool { g := apiEpoch(); return g != "" && config.APIEpoch =
 
 // Called under consoleLock exclusively by the protected local session route.
 func openWrtTokenManagement(method string, p map[string]any) (any, bool, error) {
-	if v, ok, e := factorManagement(method, p); ok {
-		return v, ok, e
-	}
 	if v, ok, e := auditManagement(method, p); ok {
 		return v, ok, e
 	}

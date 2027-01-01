@@ -2,7 +2,7 @@ package kvm
 
 import (
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
+
 	"mime"
 	"net/http"
 	"net/url"
@@ -10,6 +10,7 @@ import (
 )
 
 type LoginRequest struct {
+	AccessID string `json:"accessId,omitempty"`
 	Factor   string `json:"factor,omitempty"`
 	Password string `json:"password"`
 }
@@ -46,6 +47,9 @@ func handleLogin(c *gin.Context) {
 		return
 	}
 
+	if handleDelegatedLogin(c, req) {
+		return
+	}
 	switch result, retryAfter := checkPassword(c, req.Password); result {
 	case passwordLockedOut:
 		sendTooManyAttemptsThenAbort(c, retryAfter)
@@ -58,28 +62,17 @@ func handleLogin(c *gin.Context) {
 	if !platformSecondFactor(c, req.Factor) {
 		return
 	}
-	token := uuid.New().String()
-	setLocalAuthToken(token)
-
-	if err := SaveConfig(); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save configuration"})
+	if !issueOwnerLogin(c) {
 		return
 	}
-
-	// Set the cookie
-	setLocalAuthCookie(c, token)
-
 	platformSessionEvent("login")
 	c.JSON(http.StatusOK, gin.H{"message": "Login successful"})
 }
 
 func handleLogout(c *gin.Context) {
-	setLocalAuthToken("")
-	if err := SaveConfig(); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save configuration"})
+	if !endBrowserLogin(c) {
 		return
 	}
-
 	// Clear the auth cookie
 	setLocalAuthCookie(c, "")
 	platformSessionEvent("logout")
@@ -93,7 +86,7 @@ func protectedMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		switch checkLocalAuthCookie(c) {
+		switch platformCheckBrowserCookie(c) {
 		case localAuthCookieExpired:
 			sendSessionExpiredThenAbort(c)
 			return

@@ -24,18 +24,19 @@ import (
 )
 
 type Config struct {
-	PauseInput           bool              `json:"pause_agent_input,omitempty"`
-	Factor               factorState       `json:"local_factor,omitzero"`
-	KeyboardMacros       []KeyboardMacro   `json:"keyboard_macros,omitempty"`
-	WakeOnLanDevices     []WakeOnLanDevice `json:"wake_on_lan_devices,omitempty"`
-	DefaultLogLevel      string            `json:"app_log_level,omitempty"`
-	APIAccess            APIAccessConfig   `json:"api_access,omitempty"`
-	APIEpoch             string            `json:"api_epoch,omitempty"`
-	LocalAuthMode        string            `json:"-"` // policy and verifier provisioned by owner, not mutable config
-	HashedPassword       string            `json:"-"`
-	LocalAuthToken       string            `json:"-"` // do not persist a bearer token in flash
-	LocalAuthIdleMinutes int               `json:"local_auth_idle_minutes"`
-	LocalLoopbackOnly    bool              `json:"-"`
+	TargetAccess         []limitedCredential `json:"target_access,omitempty"`
+	PauseInput           bool                `json:"pause_agent_input,omitempty"`
+	Factor               factorState         `json:"local_factor,omitzero"`
+	KeyboardMacros       []KeyboardMacro     `json:"keyboard_macros,omitempty"`
+	WakeOnLanDevices     []WakeOnLanDevice   `json:"wake_on_lan_devices,omitempty"`
+	DefaultLogLevel      string              `json:"app_log_level,omitempty"`
+	APIAccess            APIAccessConfig     `json:"api_access,omitempty"`
+	APIEpoch             string              `json:"api_epoch,omitempty"`
+	LocalAuthMode        string              `json:"-"` // policy and verifier provisioned by owner, not mutable config
+	HashedPassword       string              `json:"-"`
+	LocalAuthToken       string              `json:"-"` // do not persist a bearer token in flash
+	LocalAuthIdleMinutes int                 `json:"local_auth_idle_minutes"`
+	LocalLoopbackOnly    bool                `json:"-"`
 }
 
 var (
@@ -180,6 +181,10 @@ func Main(opts OpenWrtOptions) (*OpenWrtConsole, error) {
 	if e := validateFactor(c.Factor); e != nil {
 		return nil, e
 	}
+	if err := validateDelegates(c.TargetAccess); err != nil {
+		return nil, err
+	}
+	resetBrowserSessions()
 	localAuthLastActivity.Store(0)
 	expiredLocalAuthToken = ""
 	// One core per serving process; reinitialization in tests also stops the
@@ -199,6 +204,13 @@ func Main(opts OpenWrtOptions) (*OpenWrtConsole, error) {
 	g := r.Group("/")
 	g.Use(protectedMiddleware())
 	registerLocalConsoleProtected(g)
+	g.Use(func(c *gin.Context) {
+		if _, target := OpenWrtTargetFrom(c.Request.Context()); target && c.Request.URL.Path == "/auth/password-local" {
+			c.AbortWithStatus(403)
+			return
+		}
+		c.Next()
+	})
 	g.PUT("/auth/password-local", jsonBodyMiddleware(), handleUpdatePassword)
 	g.PUT("/flint/display-name", jsonBodyMiddleware(), setOpenWrtDisplayName)
 	g.GET("/flint/platform", func(c *gin.Context) { c.JSON(200, OpenWrtMetadata()) })
@@ -223,7 +235,8 @@ func (c *OpenWrtConsole) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (c *OpenWrtConsole) Authorized(r *http.Request) bool {
 	consoleLock.Lock()
 	defer consoleLock.Unlock()
-	return checkLocalAuthCookie(&gin.Context{Request: r}) == localAuthCookieValid
+	_, ok := browserPrincipal(r, false)
+	return ok
 }
 func (c *OpenWrtConsole) CookieName(r *http.Request) string { return localAuthCookieName(r) }
 
@@ -241,6 +254,14 @@ func openWrtRPC(c *gin.Context) {
 		return
 	}
 	var v any
+	if val, handled, err := factorManagementFor(c, r.Method, r.Params); handled {
+		if err != nil {
+			c.JSON(200, JSONRPCResponse{JSONRPC: "2.0", ID: r.ID, Error: gin.H{"code": -32602, "message": err.Error()}})
+		} else {
+			c.JSON(200, JSONRPCResponse{JSONRPC: "2.0", ID: r.ID, Result: val})
+		}
+		return
+	}
 	if val, handled, err := openWrtTokenManagement(r.Method, r.Params); handled {
 		if err != nil {
 			c.JSON(200, JSONRPCResponse{JSONRPC: "2.0", ID: r.ID, Error: gin.H{"code": -32602, "message": err.Error()}})

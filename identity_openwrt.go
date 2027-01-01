@@ -222,9 +222,10 @@ func commitLocalPasswordChange(c *gin.Context, hash string) error {
 	// the old cookie and issuing a new session to the authenticated caller.
 	currentIdentity.Store(&next)
 	config.HashedPassword = next.Verifier
-	token := uuid.NewString()
-	setLocalAuthToken(token)
-	setLocalAuthCookie(c, token)
+	revokeOtherOwnerSessions("")
+	if !issueOwnerLogin(c) {
+		return errors.New("could not create replacement login")
+	}
 	return nil
 }
 func confirmOldPassword(c *gin.Context, old string) bool {

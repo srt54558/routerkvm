@@ -3,8 +3,8 @@
 package service
 
 import (
+	"encoding/hex"
 	"encoding/json"
-	"github.com/google/uuid"
 	kvm "github.com/jetkvm/kvm"
 	"golang.org/x/crypto/bcrypt"
 	"net/http"
@@ -29,8 +29,8 @@ func TestUpstreamLocalConsoleContract(t *testing.T) {
 		if c.Name != "__Secure-authToken" || c.MaxAge != 7*24*3600 || !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode {
 			t.Fatal("not upstream local cookie")
 		}
-		if _, e := uuid.Parse(c.Value); e != nil {
-			t.Fatal("expected upstream UUID")
+		if raw, e := hex.DecodeString(c.Value); e != nil || len(raw) != 32 {
+			t.Fatal("expected opaque random session")
 		}
 		return c
 	}
@@ -66,14 +66,16 @@ func TestUpstreamLocalConsoleContract(t *testing.T) {
 			t.Fatal(method, w.Code)
 		}
 	}
-	// Stock login is single-token. A separate login retires the prior user's
-	// open lease; unlike the pilot, an old cookie cannot continue fetching frames.
+	// Independent browser logins coexist; logging out one never retires the other.
 	c2 := login()
-	if r := req(a, "GET", "/device", "", "", ip, c); r.Code != 401 {
-		t.Fatal("old session survived new login")
+	if r := req(a, "GET", "/device", "", "", ip, c); r.Code != 200 {
+		t.Fatal("login displaced another browser")
+	}
+	if r := req(a, "POST", "/auth/logout", "{}", origin, ip, c); r.Code != 200 {
+		t.Fatal("logout", r.Code)
 	}
 	if r := req(a, "POST", "/flint/open", "{}", origin, ip, c); r.Code != 401 {
-		t.Fatal("retired session could claim capture")
+		t.Fatal("logged-out browser could claim video")
 	}
 	if r := req(a, "POST", "/auth/logout", "{}", origin, ip, c); r.Code != 401 {
 		t.Fatal("stale login logged other client out")
@@ -140,7 +142,7 @@ func TestOpenWrtConfigSurvivesFreshCoreWithoutResurrectingSession(t *testing.T) 
 	}
 }
 
-func TestLastSessionReplacementClosesActiveStream(t *testing.T) {
+func TestOwnLogoutClosesActiveStream(t *testing.T) {
 	a := fixture(t)
 	const ip = "10.20.10.7"
 	const origin = "https://" + testhost
@@ -162,7 +164,13 @@ func TestLastSessionReplacementClosesActiveStream(t *testing.T) {
 	if a.h.status().Viewers != 1 {
 		t.Fatal("stream didn't start")
 	}
-	login()
+	other := login()
+	if r := req(a, "POST", "/auth/logout", "{}", origin, ip, c); r.Code != 200 {
+		t.Fatal(r.Code)
+	}
+	if r := req(a, "GET", "/device", "", "", ip, other); r.Code != 200 {
+		t.Fatal("logout displaced other viewer")
+	}
 	select {
 	case <-done:
 	case <-time.After(2300 * time.Millisecond):

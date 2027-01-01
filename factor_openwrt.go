@@ -134,7 +134,13 @@ func platformSecondFactor(c *gin.Context, code string) bool {
 	addAudit("console", "default", "factorLogin", "ok")
 	return true
 }
-func factorManagement(method string, p map[string]any) (any, bool, error) {
+func factorManagementFor(c *gin.Context, method string, p map[string]any) (any, bool, error) {
+	if _, target := OpenWrtTargetFrom(c.Request.Context()); target {
+		switch method {
+		case "beginSecondFactor", "confirmSecondFactor", "disableSecondFactor", "getSecondFactor":
+			return nil, true, errors.New("manager only")
+		}
+	}
 	switch method {
 	case "getSecondFactor":
 		return gin.H{"enabled": config.Factor.Secret != "", "recoveryRemaining": len(config.Factor.Recovery)}, true, nil
@@ -148,7 +154,7 @@ func factorManagement(method string, p map[string]any) (any, bool, error) {
 			return nil, true, e
 		}
 		pending.secret = key.Secret()
-		pending.session = config.LocalAuthToken
+		pending.session = sessionIDFor(c.Request)
 		pending.until = time.Now().Add(5 * time.Minute)
 		// Generate a 1-bit QR matrix only on enrollment; never send secret to any remote QR service.
 		img, e := key.Image(232, 232)
@@ -176,7 +182,7 @@ func factorManagement(method string, p map[string]any) (any, bool, error) {
 		}
 		return gin.H{"secret": key.Secret(), "qrPath": path.String()}, true, nil
 	case "confirmSecondFactor":
-		if config.Factor.Secret != "" || pending.secret == "" || time.Now().After(pending.until) || pending.session != config.LocalAuthToken {
+		if config.Factor.Secret != "" || pending.secret == "" || time.Now().After(pending.until) || pending.session == "" || pending.session != sessionIDFor(c.Request) {
 			return nil, true, errors.New("setup expired")
 		}
 		code, _ := p["code"].(string)
@@ -200,7 +206,8 @@ func factorManagement(method string, p map[string]any) (any, bool, error) {
 		}
 		pending.secret = ""
 		pending.session = ""
-		addAudit("console", "default", "enableSecondFactor", "ok")
+		revokeOtherOwnerSessions(sessionIDFor(c.Request))
+		addAudit("console", "manager", "enableSecondFactor", "ok")
 		return gin.H{"recoveryCodes": codes}, true, nil
 	case "disableSecondFactor":
 		pass, _ := p["password"].(string)
@@ -219,7 +226,8 @@ func factorManagement(method string, p map[string]any) (any, bool, error) {
 			return nil, true, e
 		}
 		factorRL.RecordSuccess("disable")
-		addAudit("console", "default", "disableSecondFactor", "ok")
+		revokeOtherOwnerSessions(sessionIDFor(c.Request))
+		addAudit("console", "manager", "disableSecondFactor", "ok")
 		return true, true, nil
 	}
 	return nil, false, nil
