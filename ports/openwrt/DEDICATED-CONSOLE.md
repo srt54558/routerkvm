@@ -2,6 +2,8 @@
 
 **The router address is a directory and recovery page, never a KVM viewer.** Start at `https://<router-IP>:9443/` on the management LAN. Sign in, change the generated first-login password on a new install, then enroll or select a computer. Use the directory even if an address has changed or no console can start. Do not expect HDMI, HID, bearer API or a combined viewer on this URL.
 
+The previous combined all-computers viewer is removed, including during outages. Temporary profiles previously depended on that fallback and do not have a safe dedicated identity; instead add a separate saved KVM, or change its USB pairing. If an old temporary override is present, restore the parked target through the manager. Do not silently map an old target token onto a new computer.
+
 A saved computer has one immutable slot ID, one app-derived locally administered unicast MAC and its own HTTPS endpoint on port 443. Renaming a computer, changing addresses, renewing DHCP or adding its second monitor does not create a new MAC. Deleting its identity/reinitializing the whole installation is not an address change; retain the identity backup if restoring an installation. A physical cable/card is paired by USB topology, not by its presentation order.
 
 ## Choosing the address

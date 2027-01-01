@@ -56,6 +56,8 @@ func managementRequest(a *app, m, p, b, origin, ip string, cookie *http.Cookie) 
 	a.ServeHTTP(w, r)
 	return w
 }
+// req directly exercises component handlers on this synthetic fixture. Listener
+// policy is separately tested with managementRequest and serveTarget.
 func req(a *app, m, p, b, origin, ip string, cookie *http.Cookie) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(m, "https://"+testhost+p, strings.NewReader(b))
 	r.RemoteAddr = ip + ":40000"

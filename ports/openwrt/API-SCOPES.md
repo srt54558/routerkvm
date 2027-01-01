@@ -2,6 +2,8 @@
 
 The device UI and bearer API share the upstream cookie/token primitives, but **a console login and a bearer credential are distinct principals**. Cookie access is not a fallback for /api. No operation here can grant OS shell, router reboot, flash, network configuration or arbitrary device access.
 
+Automation is served on the target’s **own HTTPS endpoint**, not the router directory. See [endpoint bindings](API-TARGETS.md) for monitor selection and per-target methods. Installation-wide operations are not authorized through a target token, even when its role is full. Manage installation-wide settings as an authenticated owner instead.
+
 ## Bearer roles, scopes and target slots
 
 Existing 9257d31 View credentials retain the same token, hash, expiry and default-target, read-only behaviour. Missing policy fields are accepted *only* for View. A role-only edit cannot turn a legacy token into a full token. Admin/control credentials must have explicit scopes and slots. Existing policy can be changed by a logged-in owner under Agents and API, confirming their current password. New elevated credentials also require password reauthentication. The opaque secret is returned only at issuance. Reissue/revoke if the caller or allowed authority changes.
