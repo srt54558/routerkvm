@@ -57,7 +57,7 @@ func (a *app) hidHTTP(w http.ResponseWriter, r *http.Request) bool {
 		}
 		return true
 	}
-	if r.Header.Get("Origin") != "https://"+a.host {
+	if r.Header.Get("Origin") != "https://"+a.requestHost(r) {
 		http.Error(w, "Forbidden", 403)
 		return true
 	}

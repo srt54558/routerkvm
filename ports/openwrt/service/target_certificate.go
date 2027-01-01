@@ -1,0 +1,164 @@
+//go:build jetkvm_openwrt
+
+package service
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/hex"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/jetkvm/kvm/ports/openwrt/targets"
+)
+
+// targetCertificates stores a certificate and private key together so a crash
+// cannot leave a mismatched pair. Its directory belongs to the web account.
+type targetCertificates struct {
+	mu  sync.Mutex
+	dir string
+}
+
+type targetCertificate struct {
+	pair        tls.Certificate
+	pem         []byte
+	fingerprint string
+}
+
+func (s *targetCertificates) certificate(slot string, ip netip.Addr, now time.Time) (targetCertificate, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !targets.ValidID(slot) || !ip.Is4() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLoopback() {
+		return targetCertificate{}, errors.New("invalid target certificate identity")
+	}
+	if err := os.MkdirAll(s.dir, 0700); err != nil {
+		return targetCertificate{}, err
+	}
+	st, err := os.Lstat(s.dir)
+	if err != nil || !st.IsDir() || st.Mode().Perm() != 0700 {
+		return targetCertificate{}, errors.New("unsafe target certificate directory")
+	}
+	stat, ok := st.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != uint32(os.Geteuid()) {
+		return targetCertificate{}, errors.New("unsafe target certificate owner")
+	}
+	file := filepath.Join(s.dir, slot+".pem")
+	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err == nil {
+		st, e := f.Stat()
+		if e != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 || st.Size() > 16384 {
+			f.Close()
+			return targetCertificate{}, errors.New("unsafe target certificate file")
+		}
+		stat, ok := st.Sys().(*syscall.Stat_t)
+		if !ok || stat.Uid != uint32(os.Geteuid()) {
+			f.Close()
+			return targetCertificate{}, errors.New("unsafe target certificate owner")
+		}
+		data, e := io.ReadAll(io.LimitReader(f, 16385))
+		f.Close()
+		if e != nil {
+			return targetCertificate{}, e
+		}
+		cert, e := parseTargetCertificate(data, ip, now)
+		if e == nil {
+			return cert, nil
+		}
+		// Only renew a structurally valid self-signed certificate. Corrupt or
+		// substituted key material is an error, not an invitation to overwrite it.
+		if _, e = parseTargetCertificate(data, netip.Addr{}, now); e != nil {
+			return targetCertificate{}, e
+		}
+	} else if !os.IsNotExist(err) {
+		return targetCertificate{}, err
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return targetCertificate{}, err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return targetCertificate{}, err
+	}
+	template := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "RouterKVM " + slot}, NotBefore: now.Add(-5 * time.Minute), NotAfter: now.AddDate(1, 0, 0), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, BasicConstraintsValid: true, IPAddresses: []net.IP{net.IP(ip.AsSlice())}}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		return targetCertificate{}, err
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return targetCertificate{}, err
+	}
+	data := append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})...)
+	tmp, err := os.CreateTemp(s.dir, ".target-cert-*")
+	if err != nil {
+		return targetCertificate{}, err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	if err = tmp.Chmod(0600); err == nil {
+		_, err = tmp.Write(data)
+	}
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if e := tmp.Close(); err == nil {
+		err = e
+	}
+	if err == nil {
+		err = os.Rename(name, file)
+	}
+	if err != nil {
+		return targetCertificate{}, err
+	}
+	if d, e := os.Open(s.dir); e == nil {
+		e = d.Sync()
+		_ = d.Close()
+		if e != nil {
+			return targetCertificate{}, e
+		}
+	} else {
+		return targetCertificate{}, e
+	}
+	return parseTargetCertificate(data, ip, now)
+}
+
+// An invalid IP asks for structural validation only, allowing an expired or
+// previously leased certificate to be renewed without trusting its contents.
+func parseTargetCertificate(data []byte, ip netip.Addr, now time.Time) (targetCertificate, error) {
+	pair, err := tls.X509KeyPair(data, data)
+	if err != nil || len(pair.Certificate) != 1 {
+		return targetCertificate{}, errors.New("invalid target certificate")
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil || leaf.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature) != nil || string(leaf.RawIssuer) != string(leaf.RawSubject) {
+		return targetCertificate{}, errors.New("invalid target certificate signature")
+	}
+	if _, ok := pair.PrivateKey.(*ecdsa.PrivateKey); !ok {
+		return targetCertificate{}, errors.New("invalid target key type")
+	}
+	if ip.IsValid() && (now.Before(leaf.NotBefore) || !now.Add(24*time.Hour).Before(leaf.NotAfter) || leaf.VerifyHostname(ip.String()) != nil) {
+		return targetCertificate{}, errors.New("target certificate needs renewal")
+	}
+	pair.Leaf = leaf
+	digest := sha256.Sum256(leaf.Raw)
+	return targetCertificate{pair: pair, pem: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leaf.Raw}), fingerprint: strings.ToUpper(hex.EncodeToString(digest[:]))}, nil
+}
+
+func (c targetCertificate) String() string { return fmt.Sprintf("SHA256:%s", c.fingerprint) }

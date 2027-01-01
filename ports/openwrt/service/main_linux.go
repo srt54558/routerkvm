@@ -175,6 +175,12 @@ func serve() error {
 	if e != nil {
 		return e
 	}
+	if network, err := startTargetNetwork(a, base+"/config/target-net.json", "/var/run/routerkvm/targets", base+"/config/userdata/target-certs"); err != nil {
+		log.Printf("Dedicated target networking unavailable; management console retained: %v", err)
+	} else if network != nil {
+		a.dedicated = &targetNetwork{entries: network.entries}
+		defer network.Close()
+	}
 	if currentPlatform.Discovery {
 		stop, err := a.startDiscovery(currentPlatform.Interface)
 		if err != nil {

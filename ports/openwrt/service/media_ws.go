@@ -34,7 +34,7 @@ func (a *app) videoWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", 401)
 		return
 	}
-	if r.Method != "GET" || r.Header.Get("Origin") != "https://"+a.host {
+	if r.Method != "GET" || r.Header.Get("Origin") != "https://"+a.requestHost(r) {
 		http.Error(w, "Forbidden", 403)
 		return
 	}

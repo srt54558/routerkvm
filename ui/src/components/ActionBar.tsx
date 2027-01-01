@@ -4,6 +4,7 @@ import { PauseIcon } from "@phosphor-icons/react/Pause";
 import { PlayIcon } from "@phosphor-icons/react/Play";
 import { GalleryDownloadIcon } from "@solar-icons/react/linear/gallery-download";
 import toast from "react-hot-toast";
+import { useLocation } from "react-router";
 import {selectedBinding,startHID,stopHID,useManualHID} from "@/routerkvm/manual-hid";
 import InputToolsPopover from "@/routerkvm/InputToolsPopover";
 import { CursorIcon } from "@phosphor-icons/react/Cursor";
@@ -37,6 +38,8 @@ import HostMediaPopover from "@components/popovers/HostMediaPopover";
 import MountPopover from "@components/popovers/MountPopover";
 import PasteModal from "@components/popovers/PasteModal";
 import WakeOnLanModal from "@components/popovers/WakeOnLan/Index";
+import TargetWakeOnLan from "@components/popovers/WakeOnLan/TargetWakeOnLan";
+import { useTargetPresence } from "@components/popovers/WakeOnLan/useTargetPresence";
 import {
   AvailableTerminalTypes,
   useHidStore,
@@ -309,9 +312,17 @@ export default function Actionbar({
   const canOcr = useCapability("browser_ocr");
   const canScreenshot = useCapability("screenshots");
   const canWake = useCapability("wake_on_lan");
- const wakeSlot=routerKVMProfile?currentTarget().slot:"";
- const [wakeState,setWakeState]=useState("unknown");
- useEffect(()=>{if(!routerKVMProfile||!wakeSlot)return; let active=true;const c=new AbortController();setWakeState("unknown");const tick=()=>fetch("/routerkvm/integrations/presence?target="+encodeURIComponent(wakeSlot),{signal:c.signal,cache:"no-store"}).then(async r=>{if(r.ok){let v=await r.json();if(active)setWakeState(v.state)}}).catch(()=>{});void tick();const id=setInterval(tick,10000);return()=>{active=false;c.abort();clearInterval(id)}},[wakeSlot]);
+  useLocation();
+  const wakeSlot = routerKVMProfile ? currentTarget().slot : "";
+  const { presence: wakePresence, refresh: refreshWakePresence } = useTargetPresence(
+    routerKVMProfile,
+    wakeSlot,
+  );
+  const wakeOnline =
+    routerKVMProfile &&
+    wakePresence.status === "ready" &&
+    wakePresence.configured &&
+    wakePresence.state === "online";
   const hasFrame = useRouterKVMTransport(s => s.localFrame && s.status === "streaming" && !s.paused);
   const osServices = useCapability("os_services");
   const guestTerminal = useVideoStore(state => state.guestTerminal) && osServices;
@@ -340,6 +351,17 @@ export default function Actionbar({
     setOpenId("paste");
     setDisableVideoFocusTrap(true);
   }, [pendingPasteText, setDisableVideoFocusTrap]);
+
+  const wakeOpen = openId === "wake";
+  useEffect(() => {
+    if (routerKVMProfile && wakeOpen) refreshWakePresence();
+  }, [refreshWakePresence, wakeOpen]);
+
+  useEffect(() => {
+    if (!wakeOnline || openId !== "wake") return;
+    setOpenId(null);
+    setDisableVideoFocusTrap(false);
+  }, [openId, setDisableVideoFocusTrap, wakeOnline]);
 
   const terminal = (
     id: string,
@@ -439,7 +461,16 @@ export default function Actionbar({
       icon: PowerIcon,
       group: "power",
       priority: 6,
-      panel: <WakeOnLanModal targetSlot={routerKVMProfile ? wakeSlot : undefined} />,
+      panel: routerKVMProfile ? (
+        <TargetWakeOnLan
+          key={wakeSlot || "missing-target"}
+          targetSlot={wakeSlot}
+          presence={wakePresence}
+          onRefresh={refreshWakePresence}
+        />
+      ) : (
+        <WakeOnLanModal />
+      ),
     },
     extensions && {
       id: "extension",
@@ -474,7 +505,7 @@ export default function Actionbar({
       case "copy":
         return canOcr;
       case "wake":
-        return canWake && wakeState !== "online";
+        return canWake && !wakeOnline;
       default:
         return false;
     }

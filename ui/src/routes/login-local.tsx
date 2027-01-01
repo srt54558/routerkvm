@@ -23,12 +23,30 @@ const loader: LoaderFunction = async () => {
   if (!res.isSetup) return redirect("/welcome");
 
   const deviceRes = await api.GET(`${DEVICE_API}/device`);
-  if (deviceRes.ok) return redirect("/");
+  if (deviceRes.ok) {
+    if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1" && (await navigateDedicated())) return null;
+    return redirect("/");
+  }
   if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
     clearTargetSelection();
   }
   return res;
 };
+
+// Dedicated addresses and the management directory are server-owned pages.
+// React Router's client redirect would otherwise keep the old SPA mounted.
+async function navigateDedicated(): Promise<boolean> {
+  const response = await api.GET("/flint/platform");
+  if (!response.ok) return false;
+  const profile = await response.json();
+  if (profile.directoryMode) { window.location.assign("/"); return true; }
+  if (typeof profile.dedicatedTarget === "string" && typeof profile.dedicatedMonitor === "string") {
+    const query = new URLSearchParams({ slot: profile.dedicatedTarget, monitor: profile.dedicatedMonitor });
+    window.location.assign("/?" + query);
+    return true;
+  }
+  return false;
+}
 
 const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
   const formData = await request.formData();
@@ -42,6 +60,7 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
 
     if (response.ok) {
       if (import.meta.env.VITE_ROUTERKVM_VIEW_ONLY === "1") {
+        if (await navigateDedicated()) return null;
         const profile = await api.GET("/flint/platform");
         if (profile.ok && (await profile.json()).onboarding)
           return redirect("/settings/access/local-auth?first=1");

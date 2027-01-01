@@ -116,7 +116,7 @@ func (a *app) hidReviewHTTP(w http.ResponseWriter, r *http.Request) bool {
 			j(w, 200, p)
 		}
 	case "POST":
-		if r.Header.Get("Origin") != "https://"+a.host {
+		if r.Header.Get("Origin") != "https://"+a.requestHost(r) {
 			http.Error(w, "Forbidden", 403)
 			return true
 		}

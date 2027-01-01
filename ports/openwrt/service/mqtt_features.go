@@ -67,15 +67,20 @@ func (a *app) presenceHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slot := r.URL.Query().Get("target")
-	if r.Method != "GET" || !slug.MatchString(slot) {
+	if r.Method != "GET" || len(r.URL.Query()["target"]) != 1 || !slug.MatchString(slot) {
 		http.Error(w, "expected GET with target", 400)
 		return
 	}
-	state := "unknown"
-	if a.haMAC != nil {
-		state = targetPresence(a, a.haMAC(slot))
+	if scoped, ok := targetRequestFrom(r); ok && scoped.slot != slot {
+		http.Error(w, "Forbidden", 403)
+		return
 	}
-	j(w, 200, map[string]string{"target": slot, "state": state, "source": "management LAN neighbor cache"})
+	mac := a.resolveWakeMAC(slot)
+	state := "unknown"
+	if mac != "" {
+		state = targetPresenceState(a, mac)
+	}
+	j(w, 200, map[string]any{"configured": mac != "", "state": state})
 }
 func (m *mqttManager) entity(kind, obj, name string, extra map[string]any) mqttMessage {
 	node := m.identity.nodeID + "_" + m.Target + "_" + m.Monitor
@@ -457,11 +462,11 @@ func (m *mqttManager) explicitMessage(ctx context.Context, topic string, b []byt
 }
 
 func (a *app) wakeProfile(slot string) error {
-	if !slug.MatchString(slot) || a.haMAC == nil {
+	if !slug.MatchString(slot) {
 		return errors.New("target not configured")
 	}
-	mac := a.haMAC(slot)
-	if mac == "" || targetPresence(a, mac) == "online" {
+	mac := a.resolveWakeMAC(slot)
+	if mac == "" || targetPresenceState(a, mac) == "online" {
 		return errors.New("no MAC or target already reachable")
 	}
 	ap, e := netip.ParseAddrPort(a.host)
@@ -475,11 +480,11 @@ func (a *app) wakeProfile(slot string) error {
 	}
 	a.targetRuntime.mu.Lock()
 	defer a.targetRuntime.mu.Unlock()
-	if mac != a.haMAC(slot) {
+	if mac != a.resolveWakeMAC(slot) || targetPresenceState(a, mac) == "online" {
 		return errors.New("binding changed")
 	}
 	a.integration.lastWake = time.Now()
-	return kvm.SendProfileWake(mac, ap.Addr().String(), a.lan.String())
+	return sendProfileWake(mac, ap.Addr().String(), a.lan.String())
 }
 func (a *app) wakeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !a.authorized(r) {
@@ -491,6 +496,18 @@ func (a *app) wakeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slot := r.URL.Query().Get("target")
+	if len(r.URL.Query()["target"]) != 1 {
+		http.Error(w, "target required", 400)
+		return
+	}
+	if scoped, ok := targetRequestFrom(r); ok && scoped.slot != slot {
+		http.Error(w, "Forbidden", 403)
+		return
+	}
+	if body, ok := readWakeBody(r); !ok || !validWakeBody(body, slot) {
+		http.Error(w, "Invalid request", 400)
+		return
+	}
 	if e := a.wakeProfile(slot); e != nil {
 		kvm.OpenWrtAudit("console", "unconfirmed", "target.wake", "rejected-or-failed")
 		http.Error(w, e.Error(), 409)

@@ -68,7 +68,7 @@ func (a *app) stopView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.mu.Lock()
-	if v, ok := a.leases[b.ID]; ok && v.owner == c.Value {
+	if v, ok := a.leases[b.ID]; ok && v.owner == c.Value && targetLeaseMatches(r, v) {
 		if v.cancel != nil {
 			v.cancel()
 		}

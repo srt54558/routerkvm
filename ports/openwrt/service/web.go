@@ -44,8 +44,10 @@ type app struct {
 	apiLog         *diagState
 	h              *hub
 	dir, host, csp string
+	configPath     string
 	lan            netip.Prefix
 	core           *kvm.OpenWrtConsole
+	dedicated      *targetNetwork
 	mu             sync.Mutex
 
 	leases map[string]*lease
@@ -79,7 +81,7 @@ func newApp(h *hub, dir, host, cidr string, opts kvm.OpenWrtOptions) (*app, erro
 		csp += " 'sha256-" + base64.StdEncoding.EncodeToString(sh[:]) + "'"
 	}
 	csp += "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' wss://" + host + "; worker-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
-	*a = app{apiLog: diag, h: h, dir: dir, host: host, csp: csp, lan: p, core: core, leases: map[string]*lease{}}
+	*a = app{apiLog: diag, h: h, dir: dir, host: host, csp: csp, lan: p, core: core, configPath: opts.ConfigPath, leases: map[string]*lease{}}
 	stateDir := ""
 	if opts.ConfigPath != "" {
 		stateDir = filepath.Dir(opts.ConfigPath)
@@ -139,9 +141,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", a.csp)
+	w.Header().Set("Content-Security-Policy", strings.Replace(a.csp, "wss://"+a.host, "wss://"+a.requestHost(r), 1))
 	addr, err := netip.ParseAddrPort(r.RemoteAddr)
-	if err != nil || !a.lan.Contains(addr.Addr()) || r.Host != a.host {
+	if err != nil || !a.lan.Contains(addr.Addr()) || r.Host != a.requestHost(r) {
 		http.Error(w, "Forbidden", 403)
 		return
 	}
@@ -157,8 +159,11 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	nativeAPI := automationPath(r.URL.Path) && r.Header.Get("Origin") == "" && r.Header.Get("Sec-Fetch-Site") == ""
-	if (r.Method == "POST" || r.Method == "PUT") && !nativeAPI && r.Header.Get("Origin") != "https://"+a.host {
+	if (r.Method == "POST" || r.Method == "PUT") && !nativeAPI && r.Header.Get("Origin") != "https://"+a.requestHost(r) {
 		http.Error(w, "Forbidden", 403)
+		return
+	}
+	if _, scoped := targetRequestFrom(r); !scoped && a.serveTargetDirectory(w, r) {
 		return
 	}
 	if r.Method == "PUT" && (r.URL.Path == "/auth/password-local" || r.URL.Path == "/flint/display-name") {
