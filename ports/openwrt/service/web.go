@@ -159,7 +159,9 @@ func (a *app) serveEndpoint(w http.ResponseWriter, r *http.Request, management b
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	// Top-level same-origin directory POSTs must keep their Origin; the
 	// one-use handoff intermediary separately permits only its target origin.
-	if management && (r.Method == "GET" || r.Method == "HEAD") && (r.URL.Path == "/" || managerDocument(r.URL.Path)) {
+	// SPA navigation from login/setup reuses the original document policy.
+	// Keep every manager document entry consistent, not just its landing URL.
+	if management && (r.Method == "GET" || r.Method == "HEAD") && managerSPADocument(r.URL.Path) {
 		w.Header().Set("Referrer-Policy", "same-origin")
 	}
 	w.Header().Set("Cache-Control", "no-store")

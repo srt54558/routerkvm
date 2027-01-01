@@ -42,3 +42,20 @@ func TestManagerIsNeverACombinedConsole(t *testing.T) {
 		})
 	}
 }
+
+// A client-side navigation from login or setup does not fetch another HTML
+// document. Its original referrer policy must be suitable for the manager's
+// authenticated same-origin form, without sending referrers to external sites.
+func TestManagerFormOriginPolicyAcrossSPAEntry(t *testing.T) {
+	a := fixture(t)
+	for _, path := range []string{"/", "/login-local", "/settings/targets", "/settings/access/local-auth", "/manager/access"} {
+		r := managementRequest(a, "GET", path, "", "", "10.20.10.7", nil)
+		if got := r.Header().Get("Referrer-Policy"); got != "same-origin" {
+			t.Errorf("%s policy %s", path, got)
+		}
+	}
+	r := managementRequest(a, "GET", "/device/status", "", "", "10.20.10.7", nil)
+	if policy := r.Header().Get("Referrer-Policy"); policy != "no-referrer" {
+		t.Fatalf("API policy %s", policy)
+	}
+}

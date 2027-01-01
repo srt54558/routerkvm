@@ -12,6 +12,14 @@ func managerDocument(p string) bool {
 	return false
 }
 
+func managerSPADocument(path string) bool {
+	switch path {
+	case "/", "/login-local", "/settings/targets", "/settings/access/local-auth":
+		return true
+	}
+	return managerDocument(path)
+}
+
 // Only the manager administers the shared installation. The inner services
 // still validate their method, input and any necessary recent reauthentication.
 func managerServicePath(path, method string) bool {
