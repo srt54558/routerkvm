@@ -223,10 +223,10 @@ export default function ConsoleAddress({
         footer={
           mode === "dhcp"
             ? "To choose a fixed address from GL.iNet, reserve this MAC in the router’s DHCP settings and keep this console on Automatic."
-            : "Router DHCP reservations apply only in Automatic mode. A static IP is managed here instead."
+            : "Static IPs are managed here. The KVM sends its hostname and uses router DHCP reservations only in Automatic mode."
         }
       >
-        <SettingsItem title="LAN hostname" description={net.hostname} />
+        <SettingsItem title="DHCP hostname" description={net.hostname} />
         <SettingsItem
           title="Permanent MAC"
           description="Stays the same when you rename the KVM or change its address."
