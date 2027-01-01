@@ -126,6 +126,12 @@ func (a *app) serveBoundTarget(w http.ResponseWriter, r *http.Request, slot stri
 		t.CaptureConfigured = true
 	} // legacy single-source auto-selection; not a signal indication
 	r = r.WithContext(context.WithValue(kvm.WithOpenWrtTarget(r.Context(), t), targetRequestKey{}, targetRequest{slot: slot, host: r.Host, ip: ip}))
+	// Handoff has its own one-use POST body and rejects any URL arguments.
+	// Keep its original URL; adding ordinary console selectors would break it.
+	if r.URL.Path == "/auth/accept-handoff" {
+		a.serveEndpoint(w, r, false)
+		return
+	}
 	if r.URL.Path == "/" && r.Method == "GET" && !q.Has("slot") {
 		q.Set("slot", slot)
 		q.Set("monitor", monitor)
