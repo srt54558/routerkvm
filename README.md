@@ -6,7 +6,7 @@ The router forwards original MJPEG frames without transcoding. The browser decod
 
 **Hardware capabilities are explicit.** A paired CH340/CH9329 USB-to-HID bridge can supply manual keyboard/mouse control (fixture-tested; validate the real bridge before relying on BIOS access). It cannot emulate a boot drive. Without a bridge, the browser remains a viewer. VNC is a separate, optional view-only desktop-client protocol; the web console does not use it.
 
-The expansion build adds authenticated original-frame WebSockets and browser Canvas decoding, an opt-in HDMI audio path for compatible UGREEN USB audio descriptors, target and monitor profiles, scoped agent access, optional local TOTP, and Home Assistant configuration. No target, broker, virtual interface, power outlet or boot service is enrolled automatically. See [checklist and qualification limits](checklist.md), [target profiles](ports/openwrt/MULTI_TARGET.md), [HID](ports/openwrt/HID.md), [media](ports/openwrt/MEDIA.md), [access scopes](ports/openwrt/API-SCOPES.md), and [Home Assistant](ports/openwrt/HOME-INTEGRATIONS.md).
+The expansion build adds authenticated original-frame WebSockets and browser Canvas decoding, an opt-in HDMI audio path for compatible UGREEN USB audio descriptors, target and monitor profiles, scoped agent access, optional local TOTP, and Home Assistant configuration. Each saved computer gets a dedicated KVM address; optional input, HA/MQTT, power and boot integrations are not enabled automatically. See [checklist and qualification limits](checklist.md), [target profiles](ports/openwrt/MULTI_TARGET.md), [HID](ports/openwrt/HID.md), [media](ports/openwrt/MEDIA.md), [access scopes](ports/openwrt/API-SCOPES.md), and [Home Assistant](ports/openwrt/HOME-INTEGRATIONS.md).
 
 ## Compatibility
 
@@ -22,7 +22,7 @@ Connect HDMI to the capture card and plug it into the router. SSH into the route
 curl -fsSL https://raw.githubusercontent.com/srt54558/routerkvm/main/install.sh -o /tmp/routerkvm-install.sh && sh /tmp/routerkvm-install.sh
 ```
 
-Open the HTTPS address printed by the installer, usually `https://<router-ip>:9443`. The console uses a self-signed certificate. Read the initial password over SSH and change it on first login.
+Open the management directory printed by the installer, usually `https://<router-ip>:9443`, to name and pair each computer. New targets use DHCP by default. Launch the viewer on its own HTTPS address. See [dedicated IP setup and recovery](ports/openwrt/DEDICATED-CONSOLE.md). The console uses a self-signed certificate. Read the initial password over SSH and change it on first login.
 
 ```sh
 cat /opt/routerkvm/config/first-login.txt
