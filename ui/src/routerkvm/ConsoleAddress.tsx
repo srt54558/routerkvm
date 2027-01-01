@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button, LinkButton } from "@components/Button";
 import { ConfirmDialog } from "@components/ConfirmDialog";
+import { CopyField } from "@components/CopyField";
 import { InlineError } from "@components/InlineError";
 import InputField from "@components/InputField";
 import { Select } from "@components/Select";
@@ -153,7 +154,7 @@ export default function ConsoleAddress({
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not verify the result.");
-      if (!action) setWatch(true);
+      if (!action && e instanceof TypeError) setWatch(true);
     } finally {
       setBusy(false);
     }
@@ -182,8 +183,8 @@ export default function ConsoleAddress({
         description="This address opens only this KVM. Its monitors share the same address."
       >
         <SettingsItem
-          title="Current IP"
-          status={net.currentIP ? "ok" : "attention"}
+          title={net.pending && !net.ready ? "Last reported IP" : "Current IP"}
+          status={net.currentIP && (!net.pending || net.ready) ? "ok" : "attention"}
           description={net.currentIP || "Waiting for a network address."}
         />
         <SettingsItem title="Address assignment">
@@ -226,7 +227,11 @@ export default function ConsoleAddress({
         }
       >
         <SettingsItem title="LAN hostname" description={net.hostname} />
-        <SettingsItem title="Permanent MAC" description={<code>{net.mac}</code>} />
+        <SettingsItem
+          title="Permanent MAC"
+          description="Stays the same when you rename the KVM or change its address."
+          action={<CopyField value={net.mac} />}
+        />
       </SettingsSection>
       {net.pending ? (
         <SettingsSection

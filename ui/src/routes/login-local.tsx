@@ -68,7 +68,8 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
         const profile = await api.GET("/flint/platform");
         if (profile.ok) {
           const metadata = await profile.json();
-          if (!metadata.directoryMode && metadata.onboarding) return redirect("/settings/access/local-auth?first=1");
+          if (!metadata.directoryMode && metadata.onboarding)
+            return redirect("/settings/access/local-auth?first=1");
         }
       }
       return redirect("/");

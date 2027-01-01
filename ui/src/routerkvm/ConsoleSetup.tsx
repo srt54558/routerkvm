@@ -1,7 +1,7 @@
-import { ConfirmDialog } from "@components/ConfirmDialog";
 import { useEffect, useState } from "react";
 
 import { Button } from "@components/Button";
+import { ConfirmDialog } from "@components/ConfirmDialog";
 import { FlowPage } from "@components/FlowPage";
 import { InlineError } from "@components/InlineError";
 import { InputFieldWithLabel } from "@components/InputField";
@@ -65,14 +65,24 @@ export default function ConsoleSetup({
   const [removing, setRemoving] = useState(false);
   async function removeOrRestore() {
     if (!registry || !original || saving || (!parked && original.id === "default")) return;
-    setSaving(true); setRemoving(false); setError("");
+    setSaving(true);
+    setRemoving(false);
+    setError("");
     try {
       const rm = parked ? parked.id : original.id;
-      const saved = await fetchJSON<Registry>(endpoint, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({...registry, profiles:registry.profiles.filter(p=>p.id!==rm)})});
-      if(saved.profiles.some(p=>p.id===rm)) throw Error("The changes were not applied.");
-      if (parked) onSaved(original.id); else onClose();
-    } catch (e) {setError(e instanceof Error ? e.message : "The console could not be updated.");}
-    finally {setSaving(false);}
+      const saved = await fetchJSON<Registry>(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...registry, profiles: registry.profiles.filter(p => p.id !== rm) }),
+      });
+      if (saved.profiles.some(p => p.id === rm)) throw Error("The changes were not applied.");
+      if (parked) onSaved(original.id);
+      else onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The console could not be updated.");
+    } finally {
+      setSaving(false);
+    }
   }
   const taken = (b: Binding) =>
     registry?.profiles.some(t => {
@@ -185,10 +195,40 @@ export default function ConsoleSetup({
           onClick={() => (step === 0 ? onClose() : setStep(0))}
         />
       </div>
-      {original && step === 0 && (parked || original.id !== "default") && <SettingsSection title={parked ? "Restore saved pairing" : "Remove console"}>
-        <SettingsItem title={parked ? "Temporary replacement is active" : "Remove this KVM"} description={parked ? "Restore the saved USB ports before editing this console." : "This removes the KVM profile and releases its dedicated address."} action={<Button size="SM" theme={parked ? "light":"danger"} text={parked ? "Restore pairing" : "Remove KVM"} onClick={()=>setRemoving(true)} disabled={saving}/>}/>
-      </SettingsSection>}
-      <ConfirmDialog open={removing} onClose={()=>setRemoving(false)} title={parked ? "Restore saved USB pairing?" : "Remove this KVM?"} description={parked ? "The temporary replacement will be removed. The saved computer and its identity will remain." : "The management directory will no longer list this console. This does not change the connected computer."} variant="warning" confirmText={parked?"Restore pairing":"Remove KVM"} onConfirm={()=>void removeOrRestore()}/>
+      {original && step === 0 && (parked || original.id !== "default") && (
+        <SettingsSection title={parked ? "Restore saved pairing" : "Remove console"}>
+          <SettingsItem
+            title={parked ? "Temporary replacement is active" : "Remove this KVM"}
+            description={
+              parked
+                ? "Restore the saved USB ports before editing this console."
+                : "This removes the KVM profile and releases its dedicated address."
+            }
+            action={
+              <Button
+                size="SM"
+                theme={parked ? "light" : "danger"}
+                text={parked ? "Restore pairing" : "Remove KVM"}
+                onClick={() => setRemoving(true)}
+                disabled={saving}
+              />
+            }
+          />
+        </SettingsSection>
+      )}
+      <ConfirmDialog
+        open={removing}
+        onClose={() => setRemoving(false)}
+        title={parked ? "Restore saved USB pairing?" : "Remove this KVM?"}
+        description={
+          parked
+            ? "The temporary replacement will be removed. The saved computer and its identity will remain."
+            : "The management directory will no longer list this console. This does not change the connected computer."
+        }
+        variant="warning"
+        confirmText={parked ? "Restore pairing" : "Remove KVM"}
+        onConfirm={() => void removeOrRestore()}
+      />
     </FlowPage>
   );
 }
