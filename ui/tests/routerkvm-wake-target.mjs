@@ -277,6 +277,15 @@ async function createPage(bundle, path, fixture) {
     const held = initial.holdPresence;
     const gate = new Promise(resolve => { release = resolve; });
     window.releasePresence = () => release();
+    // A CI container with only loopback can report offline even though the
+    // real local fixture is reachable. Model both parts of connectivity:
+    // navigator.onLine AND the edge event, not an event with stale state.
+    let connected = true;
+    Object.defineProperty(navigator, "onLine", { get: () => connected });
+    window.setFixtureOnline = online => {
+      connected = online;
+      window.dispatchEvent(new Event(online ? "online" : "offline"));
+    };
     window.__fixture = state;
     window.__notifications = [];
     window.fetch = (input, init = {}) => {
@@ -515,10 +524,10 @@ try {
     });
     await page.waitForFunction(() => window.__fixture.resolved.some(entry => entry.slot === "default"));
     await page.waitForFunction(() => !document.querySelector('[aria-label="Wake on LAN"]'));
-    await page.context().setOffline(true);
+    await page.evaluate(() => window.setFixtureOnline(false));
     const dialog = await openWakePopover(page);
     await dialog.getByText("Connection lost. Presence will update when you reconnect.", { exact: true }).waitFor();
-    await page.context().setOffline(false);
+    await page.evaluate(() => window.setFixtureOnline(true));
     await dialog.waitFor({ state: "hidden" });
     assert.equal(await page.getByRole("button", { name: "Wake on LAN" }).count(), 0);
     await page.evaluate(() => {
