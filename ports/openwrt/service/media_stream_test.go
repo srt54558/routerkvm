@@ -70,7 +70,7 @@ func testPCM(t *testing.T, reason byte, silence bool) {
 			time.Sleep(20 * time.Millisecond)
 		}
 	}()
-	srv := httptest.NewUnstartedServer(a)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { a.serveEndpoint(w, r, false) }))
 	a.host = srv.Listener.Addr().String()
 	a.lan = netip.MustParsePrefix("127.0.0.0/8")
 	srv.StartTLS()

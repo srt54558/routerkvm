@@ -85,24 +85,24 @@ func TestDedicatedTargetScopeAndDirectoryRecovery(t *testing.T) {
 	a.dedicated = &targetNetwork{entries: func() ([]targetDirectoryEntry, bool) {
 		return []targetDirectoryEntry{{Slot: "other", Name: "Other", IP: ip.String(), Fingerprint: "ABCD", Certificate: []byte("CERT")}}, healthy
 	}}
-	if w := req(a, "GET", "/", "", "", "10.20.10.7", nil); w.Code != 303 {
+	if w := managementRequest(a, "GET", "/", "", "", "10.20.10.7", nil); w.Code != 303 {
 		t.Fatal("directory auth", w.Code)
 	}
-	if w := req(a, "GET", "/", "", "", "10.20.10.7", cookie); w.Code != 200 || !strings.Contains(w.Body.String(), "<script>") {
+	if w := managementRequest(a, "GET", "/", "", "", "10.20.10.7", cookie); w.Code != 200 || !strings.Contains(w.Body.String(), "<script>") {
 		t.Fatal("directory shell", w.Code, w.Body.String())
 	}
-	if w := req(a, "GET", "/routerkvm/targets", "", "", "10.20.10.7", nil); w.Code != 401 {
+	if w := managementRequest(a, "GET", "/routerkvm/consoles", "", "", "10.20.10.7", nil); w.Code != 401 {
 		t.Fatal("directory API auth", w.Code)
 	}
-	if w := req(a, "GET", "/routerkvm/targets", "", "", "10.20.10.7", cookie); w.Code != 200 || !strings.Contains(w.Body.String(), "10.20.10.22") || strings.Contains(w.Body.String(), "CERT") {
+	if w := managementRequest(a, "GET", "/routerkvm/consoles", "", "", "10.20.10.7", cookie); w.Code != 200 || !strings.Contains(w.Body.String(), "10.20.10.22") || strings.Contains(w.Body.String(), "CERT") {
 		t.Fatal("directory", w.Code, w.Body.String())
 	}
-	if w := req(a, "GET", "/flint/status", "", "", "10.20.10.7", cookie); w.Code != 403 {
+	if w := managementRequest(a, "GET", "/flint/status", "", "", "10.20.10.7", cookie); w.Code != 403 {
 		t.Fatal("management isolation", w.Code)
 	}
 	healthy = false
-	if w := req(a, "GET", "/flint/status", "", "", "10.20.10.7", cookie); w.Code != 200 {
-		t.Fatal("recovery", w.Code, w.Body.String())
+	if w := managementRequest(a, "GET", "/flint/status", "", "", "10.20.10.7", cookie); w.Code != 403 {
+		t.Fatal("manager must never become a console", w.Code, w.Body.String())
 	}
 }
 

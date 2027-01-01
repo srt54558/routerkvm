@@ -3,6 +3,7 @@
 package service
 
 import (
+	"github.com/jetkvm/kvm/ports/openwrt/targets"
 	"net/http"
 	"strings"
 
@@ -17,16 +18,9 @@ type targetNetwork struct {
 	entries func() ([]targetDirectoryEntry, bool)
 }
 
-// Returns false when disabled or unhealthy, preserving the original management
-// console as recovery. Authentication remains the existing local session.
+// Directory is fail-closed. Only explicit authentication, setup, and asset
+// routes pass down to shared handlers; an empty/unhealthy slot never enables video.
 func (a *app) serveTargetDirectory(w http.ResponseWriter, r *http.Request) bool {
-	if a.dedicated == nil {
-		return false
-	}
-	entries, healthy := a.dedicated.entries()
-	if !healthy {
-		return false
-	}
 	p := r.URL.Path
 	if p == "/flint/platform" && r.Method == "GET" {
 		if !a.authorized(r) {
@@ -38,7 +32,9 @@ func (a *app) serveTargetDirectory(w http.ResponseWriter, r *http.Request) bool 
 		j(w, 200, metadata)
 		return true
 	}
-	if p == "/login-local" || strings.HasPrefix(p, "/static/") || p == "/device/status" || p == "/device" || p == "/auth/login-local" || p == "/auth/logout" {
+	if ((p == "/login-local" || p == "/settings/targets" || p == "/settings/access/local-auth" || strings.HasPrefix(p, "/static/") || p == "/device/status" || p == "/device") && (r.Method == "GET" || r.Method == "HEAD")) ||
+		((p == "/auth/login-local" || p == "/auth/logout") && r.Method == "POST") ||
+		(p == "/auth/password-local" && r.Method == "PUT") {
 		return false
 	}
 	if p == "/" && r.Method == "GET" {
@@ -48,7 +44,10 @@ func (a *app) serveTargetDirectory(w http.ResponseWriter, r *http.Request) bool 
 		}
 		return false
 	}
-	if p == "/routerkvm/targets" && r.Method == "GET" {
+	if p == "/routerkvm/targets" || p == "/routerkvm/usb-inventory" {
+		return a.targetHTTP(w, r)
+	}
+	if p == "/routerkvm/consoles" && r.Method == "GET" {
 		if !a.authorized(r) {
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return true
@@ -60,6 +59,7 @@ func (a *app) serveTargetDirectory(w http.ResponseWriter, r *http.Request) bool 
 			IP          string `json:"ip"`
 			Fingerprint string `json:"fingerprint"`
 		}
+		entries := a.directoryEntries()
 		items := make([]item, 0, len(entries))
 		for _, e := range entries {
 			items = append(items, item{e.Slot, e.Name, e.MAC, e.IP, e.Fingerprint})
@@ -72,8 +72,8 @@ func (a *app) serveTargetDirectory(w http.ResponseWriter, r *http.Request) bool 
 			http.Error(w, "Unauthorized", 401)
 			return true
 		}
-		for _, e := range entries {
-			if p == "/routerkvm/target-cert/"+e.Slot+".crt" {
+		for _, e := range a.directoryEntries() {
+			if len(e.Certificate) > 0 && p == "/routerkvm/target-cert/"+e.Slot+".crt" {
 				w.Header().Set("Content-Type", "application/x-pem-file")
 				_, _ = w.Write(e.Certificate)
 				return true
@@ -94,4 +94,34 @@ func directoryTargetName(slot, name string, metadata map[string]interface{}) str
 		return "RouterKVM"
 	}
 	return name
+}
+
+// directoryEntries lists every saved computer even before its address is
+// available. An empty IP means pending/unavailable; never link to the router.
+func (a *app) directoryEntries() []targetDirectoryEntry {
+	var live []targetDirectoryEntry
+	if a.dedicated != nil && a.dedicated.entries != nil {
+		live, _ = a.dedicated.entries()
+	}
+	bySlot := make(map[string]targetDirectoryEntry, len(live))
+	for _, e := range live {
+		bySlot[e.Slot] = e
+	}
+	state := a.targets.Snapshot()
+	meta := kvm.OpenWrtMetadata()
+	out := make([]targetDirectoryEntry, 0, len(state.Profiles))
+	for _, p := range state.Profiles {
+		if p.Temporary {
+			continue
+		}
+		e := bySlot[p.ID]
+		if state.Suspended(p.ID) {
+			e = targetDirectoryEntry{}
+		}
+		e.Slot = p.ID
+		e.Name = directoryTargetName(p.ID, p.Name, meta)
+		e.MAC, _ = targets.VirtualMAC(kvm.GetDeviceID(), p.ID)
+		out = append(out, e)
+	}
+	return out
 }

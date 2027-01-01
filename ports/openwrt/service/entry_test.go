@@ -24,7 +24,7 @@ func TestCrossSiteLinkCanOpenOnlyThePublicLoginShell(t *testing.T) {
 		r.Header.Set("Sec-Fetch-Mode", tc.mode)
 		r.Header.Set("Sec-Fetch-Dest", tc.dest)
 		w := httptest.NewRecorder()
-		a.ServeHTTP(w, r)
+		a.serveEndpoint(w, r, false)
 		if w.Code != tc.want {
 			t.Fatalf("%+v => %d", tc, w.Code)
 		}

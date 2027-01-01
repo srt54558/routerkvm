@@ -10,6 +10,7 @@ import (
 	kvm "github.com/jetkvm/kvm"
 	"golang.org/x/crypto/bcrypt"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -89,7 +90,7 @@ func TestBrowserVideoViewportWithGenuineOpenWrtBackend(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	srv.Config.Handler = a
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { a.serveEndpoint(w, r, false) })
 	srv.StartTLS()
 	defer srv.Close()
 	cert := filepath.Join(dir, "cert.pem")

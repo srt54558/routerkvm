@@ -138,7 +138,7 @@ func (a *app) serveTarget(w http.ResponseWriter, r *http.Request, slot string, i
 	u := *r.URL
 	u.RawQuery = q.Encode()
 	r2.URL = &u
-	a.ServeHTTP(w, r2)
+	a.serveEndpoint(w, r2, false)
 }
 
 func dedicatedOwnedProfiles(slot string, profiles []targets.Profile) []targets.Profile {

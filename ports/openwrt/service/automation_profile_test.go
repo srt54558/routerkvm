@@ -104,7 +104,7 @@ func rawAPI(a *app, m, p, b, s, host, ip, origin string, c *http.Cookie) *httpte
 		r.AddCookie(c)
 	}
 	w := httptest.NewRecorder()
-	a.ServeHTTP(w, r)
+	a.serveEndpoint(w, r, false)
 	return w
 }
 func (f *automationFixture) api(m, p, b, s string) *httptest.ResponseRecorder {

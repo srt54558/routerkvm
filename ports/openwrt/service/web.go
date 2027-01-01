@@ -135,7 +135,16 @@ func j(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 func (a *app) authorized(r *http.Request) bool { return a.core.Authorized(r) }
+
+// ServeHTTP is the management listener. Its permissions never depend on the
+// number of slots, DHCP leases, hardware readiness, or capture availability.
 func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	a.serveEndpoint(w, r, true)
+}
+
+// Dedicated requests arrive here only through serveTarget after the listener
+// identifies the slot, checks the destination and admits the specific path.
+func (a *app) serveEndpoint(w http.ResponseWriter, r *http.Request, management bool) {
 	defer a.diag.record(r.Method, r.URL.Path, time.Now())
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
@@ -163,7 +172,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden", 403)
 		return
 	}
-	if _, scoped := targetRequestFrom(r); !scoped && a.serveTargetDirectory(w, r) {
+	if management && a.serveTargetDirectory(w, r) {
 		return
 	}
 	if r.Method == "PUT" && (r.URL.Path == "/auth/password-local" || r.URL.Path == "/flint/display-name") {

@@ -189,7 +189,7 @@ func TestTargetScopedDiagnosticsAndPhotoDiscovery(t *testing.T) {
 			r.AddCookie(f.cookie)
 		}
 		w := httptest.NewRecorder()
-		f.a.ServeHTTP(w, r)
+		f.a.serveEndpoint(w, r, false)
 		return w
 	}
 	for _, p := range []string{"/metrics", "/flint/metrics", "/flint/logs", "/flint/health", "/flint/diagnostics", "/diagnostics"} {

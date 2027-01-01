@@ -81,7 +81,7 @@ func TestIntegratedSlotScopedScreenshotAndRecovery(t *testing.T) {
 		r.Header.Set("X-RouterKVM-Target", slot)
 		r.Header.Set("X-RouterKVM-Monitor", monitor)
 		w := httptest.NewRecorder()
-		f.a.ServeHTTP(w, r)
+		f.a.serveEndpoint(w, r, false)
 		return w
 	}
 	if w := get("default", "primary"); w.Code == 200 {

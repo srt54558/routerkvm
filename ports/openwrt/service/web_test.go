@@ -42,7 +42,7 @@ func fixture(t *testing.T) *app {
 	}
 	return a
 }
-func req(a *app, m, p, b, origin, ip string, cookie *http.Cookie) *httptest.ResponseRecorder {
+func managementRequest(a *app, m, p, b, origin, ip string, cookie *http.Cookie) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(m, "https://"+testhost+p, strings.NewReader(b))
 	r.RemoteAddr = ip + ":40000"
 	if origin != "" {
@@ -54,6 +54,20 @@ func req(a *app, m, p, b, origin, ip string, cookie *http.Cookie) *httptest.Resp
 	}
 	w := httptest.NewRecorder()
 	a.ServeHTTP(w, r)
+	return w
+}
+func req(a *app, m, p, b, origin, ip string, cookie *http.Cookie) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(m, "https://"+testhost+p, strings.NewReader(b))
+	r.RemoteAddr = ip + ":40000"
+	if origin != "" {
+		r.Header.Set("Origin", origin)
+	}
+	r.Header.Set("Content-Type", "application/json")
+	if cookie != nil {
+		r.AddCookie(cookie)
+	}
+	w := httptest.NewRecorder()
+	a.serveEndpoint(w, r, false)
 	return w
 }
 func TestViewOnlyAccess(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -152,7 +153,7 @@ func TestBrowserOriginalConsoleWithGenuineOpenWrtBackend(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	srv.Config.Handler = a
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { a.serveEndpoint(w, r, false) })
 	srv.StartTLS()
 	defer srv.Close()
 	cert := filepath.Join(dir, "cert.pem")
