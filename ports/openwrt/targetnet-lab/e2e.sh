@@ -98,6 +98,11 @@ post default '{"action":"confirm","expectedMode":"dhcp","expectedStaticIP":""}' 
 request -sf -b /tmp/mgmt.cookie "$mgmt/routerkvm/target-cert/default.crt" >/tmp/reserved.crt
 openssl x509 -in /tmp/reserved.crt -noout -ext subjectAltName | grep -q 'IP Address:192.168.77.33'
 echo 'PASS legacy static retained; new permanent slot DHCP; stable MAC reservation, hostname, renewed certificate'
+mgr_target '{"version":1,"revision":2,"profiles":[{"id":"default","name":"PVE Office","monitors":[]},{"id":"bench","name":"Spare Bench","monitors":[]}]}' >/tmp/registry
+count=0;until grep -iqE " $vMAC 192.168.77.33 pve-office " /tmp/leases;do count=$((count+1));[ "$count" -lt 40 ] || { cat /tmp/supervisor.log;exit 1; };sleep 1;done
+waitlease default 192.168.77.33
+[ "$(cat /var/run/routerkvm/targets/.work/slots/bench.state)" = "$bench_before" ]
+echo 'PASS DHCP rename refreshed hostname without changing stable MAC, reservation or unrelated slot'
 # A static candidate must really answer on its new address before confirmation.
 post default '{"mode":"static","staticIP":"192.168.77.66","expectedMode":"dhcp","expectedStaticIP":""}' | grep -q '"pending":true'
 waitlease default 192.168.77.66
